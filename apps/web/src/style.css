@@ -53,6 +53,23 @@ h1 { margin: 0; font: 500 clamp(54px, 7vw, 88px)/.96 'Manrope', sans-serif; lett
 .fen-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }.fen-actions button { min-height: 36px; padding: 7px 10px; color: #e5ebe5; background: #25343a; border: 1px solid #ffffff24; cursor: pointer; }
 .fen-actions button:disabled { opacity: .45; cursor: not-allowed; }.fen-actions button:focus-visible, .fen-panel textarea:focus-visible { outline: 2px solid #e9c46a; outline-offset: 2px; }
 .fen-message { min-height: 1em; margin: 8px 0 0; color: #a8b4af; font-size: 11px; line-height: 1.5; }
+.setup-panel { max-width: 420px; margin-top: 14px; padding: 14px; background: #1b282e; border: 1px solid #c4d89366; }
+.setup-panel h2 { margin: 0 0 8px; font: 600 14px 'Manrope', sans-serif; }
+.setup-panel p { color: #a8b4af; font-size: 11px; line-height: 1.55; }
+.setup-panel > label, .setup-panel legend { color: #9fafa8; font: 10px 'DM Mono', monospace; }
+.setup-panel select { display: block; margin: 6px 0 12px; min-height: 36px; padding: 6px; color: #e5ebe5; background: #25343a; border: 1px solid #ffffff24; }
+.setup-palette { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+.setup-palette button, .setup-actions button { min-height: 36px; padding: 6px 9px; color: #e5ebe5; background: #25343a; border: 1px solid #ffffff24; cursor: pointer; }
+.setup-palette button[aria-pressed="true"] { color: #101820; background: #c4d893; border-color: #c4d893; }
+.setup-palette button:not(:last-child) { font: 22px 'DejaVu Sans', 'Segoe UI Symbol', serif; }
+.setup-panel fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 10px 0; padding: 9px; border: 1px solid #ffffff24; }
+.setup-panel fieldset label { color: #bdc9c2; font-size: 10px; text-transform: capitalize; }
+.setup-panel input { accent-color: #c4d893; }
+.setup-note { margin: 10px 0; }
+.setup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.setup-actions button:first-child { color: #16201d; font-weight: 700; background: #c4d893; border-color: #c4d893; }
+.setup-actions button:focus-visible, .setup-palette button:focus-visible, .setup-panel select:focus-visible, .setup-panel input:focus-visible { outline: 2px solid #e9c46a; outline-offset: 2px; }
+.setup-message { min-height: 1em; margin-bottom: 0; color: #f0d68a !important; }
 .pgn-panel { max-width: 420px; margin-top: 12px; padding: 13px; background: #1b282e; border: 1px solid #ffffff18; }
 .pgn-panel h2 { margin: 0 0 9px; font: 600 13px 'Manrope', sans-serif; }.pgn-panel label { color: #9fafa8; font: 10px 'DM Mono', monospace; }
 .pgn-panel textarea { display: block; width: 100%; margin-top: 7px; padding: 9px; resize: vertical; color: #e5ebe5; background: #111a20; border: 1px solid #ffffff24; font: 11px/1.5 'DM Mono', monospace; }
