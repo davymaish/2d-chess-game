@@ -27,6 +27,17 @@ import {
 } from "./clock.js";
 import type { ClockPresetId } from "./clock.js";
 import {
+  POSITION_SETUP_CONFIRMATION,
+  POSITION_SETUP_PIECES,
+  createPositionDraft,
+  preparePositionSetup,
+  pieceAtDraft,
+  placeDraftPiece,
+  setDraftActiveColor,
+  setDraftCastlingRight,
+} from "./position-setup.js";
+import type { PositionDraft } from "./position-setup.js";
+import {
   closeReplay,
   createGameSession,
   firstReplayPosition,
@@ -85,6 +96,9 @@ function App() {
   const [pgnText, setPgnText] = useState("");
   const [pgnMessage, setPgnMessage] = useState("");
   const [pgnPreview, setPgnPreview] = useState<ParsedPGN | null>(null);
+  const [setupDraft, setSetupDraft] = useState<PositionDraft | null>(null);
+  const [setupTool, setSetupTool] = useState<PositionDraft["pieces"][number]["piece"] | "erase" | null>(null);
+  const [setupMessage, setSetupMessage] = useState("");
   const promotionDialogRef = useRef<HTMLElement | null>(null);
   const promotionReturnFocusRef = useRef<string | null>(null);
   const [saveNotice, setSaveNotice] = useState(() => initialSave.status === "available"
@@ -109,8 +123,9 @@ function App() {
   const replay = getReplayState(session);
   const history = getMoveHistory(session);
   const boardSquares = orientedBoardSquares(orientation);
+  const boardPosition = setupDraft ? { ...position, pieces: setupDraft.pieces, activeColor: setupDraft.activeColor, castlingRights: setupDraft.castlingRights } : position;
   const selected = selectedSquare;
-  const legalIntents = selected ? legalIntentsFrom(position, selected) : [];
+  const legalIntents = selected && !setupDraft ? legalIntentsFrom(position, selected) : [];
   const legalTargets = new Set(legalIntents.map((intent) => formatSquare(intent.to)));
   const timeout = clock.flaggedColor ? getTimeoutOutcome(position, clock.flaggedColor) : null;
   const gameOver = status.kind === "checkmate" || status.kind === "stalemate" || status.kind === "draw" || status.kind === "invalid-position" || timeout !== null;
@@ -197,6 +212,48 @@ function App() {
     setClock(createChessClock(clockPreset));
     setFenText("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
     setFenMessage("");
+    setSetupDraft(null);
+    setSetupTool(null);
+  }
+
+  function startPositionSetup() {
+    setSetupDraft(createPositionDraft(position));
+    setSetupTool(null);
+    setSetupMessage("Choose a piece, then a square. Choose Remove piece to clear a square.");
+    setSelectedSquare(null);
+  }
+
+  function cancelPositionSetup() {
+    setSetupDraft(null);
+    setSetupTool(null);
+    setSetupMessage("");
+  }
+
+  function commitPositionSetup() {
+    if (!setupDraft) return;
+    const decision = preparePositionSetup(setupDraft, () => window.confirm(POSITION_SETUP_CONFIRMATION));
+    if (decision.kind === "cancelled") {
+      setSetupMessage("Starting from this position was cancelled; the current game was not changed.");
+      return;
+    }
+    if (decision.kind === "invalid") {
+      setSetupMessage(decision.message);
+      return;
+    }
+    setSession(createGameSession(decision.position));
+    setClock(createChessClock(clockPreset, decision.position.activeColor));
+    setFenText(decision.fen);
+    setFenMessage("Position setup loaded. Move history starts from this position.");
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setSetupDraft(null);
+    setSetupTool(null);
+    setSetupMessage("");
+  }
+
+  function editSetupSquare(square: Square) {
+    if (!setupDraft || !setupTool) return;
+    setSetupDraft(placeDraftPiece(setupDraft, square, setupTool === "erase" ? null : setupTool));
   }
 
   function loadFen() {
@@ -271,9 +328,9 @@ function App() {
     }
   }
 
-  const turnLabel = position.activeColor === "white" ? "White to move" : "Black to move";
+  const turnLabel = (setupDraft?.activeColor ?? position.activeColor) === "white" ? "White to move" : "Black to move";
   const resultDetail = status.kind === "checkmate" ? label(status.winner) : status.kind === "draw" ? status.reason.replaceAll("-", " ") : undefined;
-  const outcomeLabel = timeout
+  const outcomeLabel = setupDraft ? "Temporary position draft" : timeout
     ? timeout.kind === "win" ? `Flag fall — ${label(timeout.winner)} wins` : "Flag fall — draw, no mating material"
     : replay ? (replay.index < 0 ? "Replay · before first move" : `Replay · move ${replay.index + 1} of ${replay.totalMoves}`)
       : gameOver ? statusText(status.kind, resultDetail) : turnLabel;
@@ -291,12 +348,12 @@ function App() {
           <h1 id="game-title">Your move.</h1>
           <p className="lede">A local two-player game, powered by the V2 rules engine. Choose a piece, then a highlighted square.</p>
           <div className="turn-card" aria-live="polite" aria-atomic="true">
-            <span className={`turn-indicator ${position.activeColor}`} aria-hidden="true" />
-            <div><strong>{outcomeLabel}</strong><span>{timeout ? timeout.kind === "win" ? `${label(timeout.winner)} has mating material.` : "The opponent cannot checkmate." : status.kind === "check" ? "The king is under attack." : status.kind === "active" ? "Both sides are ready." : "Game status"}</span></div>
+            <span className={`turn-indicator ${setupDraft?.activeColor ?? position.activeColor}`} aria-hidden="true" />
+            <div><strong>{outcomeLabel}</strong><span>{setupDraft ? `${turnLabel} in draft. The active game remains unchanged.` : timeout ? timeout.kind === "win" ? `${label(timeout.winner)} has mating material.` : "The opponent cannot checkmate." : status.kind === "check" ? "The king is under attack." : status.kind === "active" ? "Both sides are ready." : "Game status"}</span></div>
           </div>
           <section className="clock-panel" aria-label="Chess clock">
             <div className="clock-heading"><h2>Chess clock</h2><label htmlFor="clock-preset">Time control</label></div>
-            <select id="clock-preset" value={clockPreset} disabled={session.cursor > 0 || clock.started || replaying}
+            <select id="clock-preset" value={clockPreset} disabled={session.cursor > 0 || clock.started || replaying || setupDraft !== null}
               onChange={(event) => {
                 const preset = event.target.value as ClockPresetId;
                 setClockPreset(preset);
@@ -308,14 +365,15 @@ function App() {
               <div className={clock.activeColor === "white" ? "clock-active" : ""}><span>White</span><strong aria-label={`White ${formatClockTime(clock.whiteMilliseconds)} remaining`}>{formatClockTime(clock.whiteMilliseconds)}</strong></div>
               <div className={clock.activeColor === "black" ? "clock-active" : ""}><span>Black</span><strong aria-label={`Black ${formatClockTime(clock.blackMilliseconds)} remaining`}>{formatClockTime(clock.blackMilliseconds)}</strong></div>
             </div>
-            <button className="clock-toggle" type="button" disabled={replaying || clock.flaggedColor !== null || (gameOver && !timeout)}
+            <button className="clock-toggle" type="button" disabled={replaying || setupDraft !== null || clock.flaggedColor !== null || (gameOver && !timeout)}
               onClick={() => setClock((current) => current.running ? pauseClock(current, Date.now()) : startClock(current, Date.now()))}>
               {clock.running ? "Pause clock" : clock.started ? "Resume clock" : "Start clock"}
             </button>
             {timeout && <p className="clock-result" role="status">{outcomeLabel}</p>}
           </section>
           <div className="session-actions">
-            <button className="reset-button" type="button" onClick={resetGame}>New game</button>
+            <button className="reset-button" type="button" onClick={resetGame} disabled={setupDraft !== null}>New game</button>
+            <button type="button" onClick={startPositionSetup} disabled={setupDraft !== null || replaying || clock.running || pendingPromotion !== null}>Set up position</button>
             <button type="button" className="orientation-toggle" aria-pressed={orientation === "black"}
               onClick={() => setOrientation((current) => current === "white" ? "black" : "white")}>Flip board</button>
             <button type="button" onClick={() => {
@@ -323,16 +381,45 @@ function App() {
               setSession(next);
               setClock(alignClockSide(pauseClock(clock, Date.now()), getSessionPosition(next).activeColor));
               setSelectedSquare(null);
-            }} disabled={replaying || session.cursor === 0}>Undo</button>
+            }} disabled={replaying || setupDraft !== null || session.cursor === 0}>Undo</button>
             <button type="button" onClick={() => {
               const next = redoSession(session);
               setSession(next);
               setClock(alignClockSide(pauseClock(clock, Date.now()), getSessionPosition(next).activeColor));
               setSelectedSquare(null);
-            }} disabled={replaying || session.cursor >= session.snapshots.length - 1}>Redo</button>
+            }} disabled={replaying || setupDraft !== null || session.cursor >= session.snapshots.length - 1}>Redo</button>
           </div>
+          {setupDraft && <section className="setup-panel" aria-labelledby="setup-title">
+            <h2 id="setup-title">Position setup</h2>
+            <p id="setup-help">Draft only: choose a piece, then select a square. Select Remove piece to clear a square. Your current game remains unchanged until you confirm.</p>
+            <div className="setup-palette" role="group" aria-label="Choose a piece to place">
+              {POSITION_SETUP_PIECES.map((piece) => {
+                const key = `${piece.color}-${piece.kind}`;
+                return <button key={key} type="button" aria-pressed={setupTool !== "erase" && setupTool?.color === piece.color && setupTool?.kind === piece.kind}
+                  aria-label={`Place ${piece.color} ${piece.kind}`} onClick={() => setSetupTool(piece)}>{GLYPHS[key]}</button>;
+              })}
+              <button type="button" aria-pressed={setupTool === "erase"} onClick={() => setSetupTool("erase")}>Remove piece</button>
+            </div>
+            <label htmlFor="setup-active-color">Side to move</label>
+            <select id="setup-active-color" value={setupDraft.activeColor}
+              onChange={(event) => setSetupDraft(setDraftActiveColor(setupDraft, event.target.value as "white" | "black"))}>
+              <option value="white">White</option><option value="black">Black</option>
+            </select>
+            <fieldset><legend>Castling rights</legend>
+              {(["white-king-side", "white-queen-side", "black-king-side", "black-queen-side"] as const).map((right) => (
+                <label key={right}><input type="checkbox" checked={setupDraft.castlingRights.includes(right)}
+                  onChange={(event) => setSetupDraft(setDraftCastlingRight(setupDraft, right, event.target.checked))} />{right.replaceAll("-", " ")}</label>
+              ))}
+            </fieldset>
+            <p className="setup-note">Checks basic structure and castling metadata only; this is not a full legality analysis. En-passant state starts empty.</p>
+            <div className="setup-actions">
+              <button type="button" onClick={commitPositionSetup}>Start from this position</button>
+              <button type="button" onClick={cancelPositionSetup}>Cancel</button>
+            </div>
+            <p className="setup-message" role="status" aria-live="polite">{setupMessage}</p>
+          </section>}
           <p className="save-status" role="status" aria-live="polite">{saveNotice}</p>
-          {!replaying ? <button className="replay-toggle" type="button" onClick={() => { setSelectedSquare(null); setClock(pauseClock(clock, Date.now())); setSession(openReplay(session)); }} disabled={history.length === 0}>Review moves</button> : <div className="replay-controls" aria-label="Replay controls">
+          {!replaying ? <button className="replay-toggle" type="button" onClick={() => { setSelectedSquare(null); setClock(pauseClock(clock, Date.now())); setSession(openReplay(session)); }} disabled={history.length === 0 || setupDraft !== null}>Review moves</button> : <div className="replay-controls" aria-label="Replay controls">
             <button type="button" aria-label="Replay from start" onClick={() => moveReplay(firstReplayPosition(session))} disabled={replay.atStart}>|◀</button>
             <button type="button" aria-label="Previous replay move" onClick={() => moveReplay(stepReplay(session, "previous"))} disabled={replay.atStart}>◀</button>
             <span aria-live="polite">{replay.index < 0 ? "Start" : `${replay.index + 1} / ${replay.totalMoves}`}</span>
@@ -348,7 +435,7 @@ function App() {
             <textarea id="fen-input" rows={3} spellCheck={false} value={fenText} onChange={(event) => setFenText(event.target.value)} />
             <div className="fen-actions">
               <button type="button" onClick={() => { setFenText(serializeFEN(position)); setFenMessage("Current position exported to the field."); }}>Show current FEN</button>
-              <button type="button" disabled={replaying} onClick={loadFen}>Load position</button>
+              <button type="button" disabled={replaying || setupDraft !== null} onClick={loadFen}>Load position</button>
             </div>
             <p className="fen-message" role="status" aria-live="polite">{fenMessage}</p>
           </section>
@@ -369,7 +456,7 @@ function App() {
           </section>
           {history.length > 0 && <ol className="move-history" aria-label="Move history">
             {history.map((move, index) => <li key={`${formatSquare(move.from)}-${formatSquare(move.to)}-${index}`}>
-              <button type="button" aria-current={replay?.index === index ? "step" : undefined}
+            <button type="button" disabled={setupDraft !== null} aria-current={replay?.index === index ? "step" : undefined}
                 onClick={() => {
                   if (!replaying) { setSelectedSquare(null); setClock(pauseClock(clock, Date.now())); setSession(openReplay(session)); }
                   const base = replaying ? session : openReplay(session);
@@ -387,7 +474,7 @@ function App() {
                 const row = Math.floor(index / 8);
                 const col = index % 8;
                 const name = formatSquare(square);
-                const piece = pieceAt(position, square);
+                const piece = setupDraft ? pieceAtDraft(setupDraft, square) : pieceAt(position, square);
                 const isLight = ("abcdefgh".indexOf(square.file) + square.rank) % 2 === 0;
                 const isSelected = selectedSquare !== null && formatSquare(selectedSquare) === name;
                 const isTarget = legalTargets.has(name);
@@ -399,7 +486,8 @@ function App() {
                   data-square={name}
                   tabIndex={formatSquare(keyboardFocusSquare) === name ? 0 : -1}
                   className={`square ${isLight ? "light" : "dark"}${isSelected ? " selected" : ""}${isTarget ? " target" : ""}`}
-                  aria-label={`${name}, ${accessiblePiece}${isSelected ? ", selected" : ""}${isTarget ? (replaying ? ", legal move hint" : ", legal destination") : ""}`}
+                  aria-label={`${name}, ${accessiblePiece}${setupDraft ? ", position setup square" : ""}${isSelected ? ", selected" : ""}${isTarget ? (replaying ? ", legal move hint" : ", legal destination") : ""}`}
+                  aria-describedby={setupDraft ? "setup-help" : undefined}
                   aria-pressed={isSelected}
                   onKeyDown={(event) => {
                     if (event.key === "Escape" && selectedSquare) {
@@ -415,8 +503,8 @@ function App() {
                       event.currentTarget.closest(".board")?.querySelector<HTMLButtonElement>(`[data-square="${targetName}"]`)?.focus();
                     }
                   }}
-                  onClick={() => selectSquare(square)}
-                  disabled={pendingPromotion !== null || (gameOver && !replaying)}
+                  onClick={() => setupDraft ? editSetupSquare(square) : selectSquare(square)}
+                  disabled={pendingPromotion !== null || (!setupDraft && gameOver && !replaying)}
                 >
                   {col === 0 && <span className="rank-coordinate" aria-hidden="true">{square.rank}</span>}
                   {row === 7 && <span className="file-coordinate" aria-hidden="true">{square.file}</span>}
@@ -428,7 +516,7 @@ function App() {
           <p className="sr-only" role="status" aria-live="polite">{selectedSquare && pieceAt(position, selectedSquare)
             ? `${label(pieceAt(position, selectedSquare)!.color)} ${label(pieceAt(position, selectedSquare)!.kind)} on ${formatSquare(selectedSquare)} selected. ${replaying ? "Legal-move hints" : "Legal destinations"}: ${Array.from(legalTargets).join(", ") || "none"}. ${replaying ? "Review is read-only. " : ""}Press Escape to clear selection.`
             : ""}</p>
-          <div className="board-caption"><span>{orientation === "white" ? "White at bottom" : "Black at bottom"}</span><span>{position.fullmoveNumber === 1 && position.activeColor === "white" ? "Ready to begin" : `Move ${position.fullmoveNumber}`}</span></div>
+          <div className="board-caption"><span>{orientation === "white" ? "White at bottom" : "Black at bottom"}</span><span>{setupDraft ? "Temporary position draft" : position.fullmoveNumber === 1 && position.activeColor === "white" ? "Ready to begin" : `Move ${position.fullmoveNumber}`}</span></div>
         </div>
       </section>
 
