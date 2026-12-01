@@ -27,6 +27,15 @@ import {
 } from "./clock.js";
 import type { ClockPresetId } from "./clock.js";
 import {
+  completedGameLabel,
+  completedGameResultLabel,
+  createCompletedGameArchiveEntry,
+  deleteCompletedGameFromArchive,
+  inspectCompletedGameArchive,
+  saveCompletedGameToArchive,
+} from "./completed-archive.js";
+import type { CompletedGameArchiveEntry, CompletedGameResult } from "./completed-archive.js";
+import {
   POSITION_SETUP_CONFIRMATION,
   POSITION_SETUP_PIECES,
   createPositionDraft,
@@ -81,6 +90,17 @@ function moveLabel(move: MoveRecord, index: number): string {
   return `${prefix} ${formatSquare(move.from)}${capture}${formatSquare(move.to)}${promotion}`;
 }
 
+function completedResult(status: ReturnType<typeof getSessionStatus>, timeout: ReturnType<typeof getTimeoutOutcome> | null): CompletedGameResult | null {
+  if (timeout) return timeout.kind === "draw" ? "1/2-1/2" : timeout.winner === "white" ? "1-0" : "0-1";
+  if (status.kind === "checkmate") return status.winner === "white" ? "1-0" : "0-1";
+  if (status.kind === "draw" || status.kind === "stalemate") return "1/2-1/2";
+  return null;
+}
+
+function runtimeId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 function App() {
   const [initialSave] = useState<SaveInspection>(() => inspectGameSaveStorage());
   const restored = initialSave.status === "available" ? initialSave.save : null;
@@ -96,6 +116,14 @@ function App() {
   const [pgnText, setPgnText] = useState("");
   const [pgnMessage, setPgnMessage] = useState("");
   const [pgnPreview, setPgnPreview] = useState<ParsedPGN | null>(null);
+  const [archiveInspection, setArchiveInspection] = useState(() => inspectCompletedGameArchive());
+  const [archivePanelOpen, setArchivePanelOpen] = useState(false);
+  const [archiveNotice, setArchiveNotice] = useState("");
+  const [pendingArchiveEntry, setPendingArchiveEntry] = useState<CompletedGameArchiveEntry | null>(null);
+  const [archiveReplay, setArchiveReplay] = useState<{ readonly id: string; readonly session: ReturnType<typeof createGameSession> } | null>(null);
+  const [gameInstanceId, setGameInstanceId] = useState(runtimeId);
+  const archivedCompletionIds = useRef(new Map<string, string>());
+  const completionEffectSignature = useRef<string | null>(null);
   const [setupDraft, setSetupDraft] = useState<PositionDraft | null>(null);
   const [setupTool, setSetupTool] = useState<PositionDraft["pieces"][number]["piece"] | "erase" | null>(null);
   const [setupMessage, setSetupMessage] = useState("");
@@ -118,18 +146,26 @@ function App() {
         : result.message;
     setSaveNotice((previous) => previous === message ? previous : message);
   };
-  const position = getSessionPosition(session);
-  const status = useMemo(() => getSessionStatus(session), [session]);
-  const replay = getReplayState(session);
-  const history = getMoveHistory(session);
+  const activeSession = session.replayIndex === null ? session : closeReplay(session);
+  const activePosition = getSessionPosition(activeSession);
+  const activeStatus = useMemo(() => getSessionStatus(activeSession), [activeSession]);
+  const viewSession = archiveReplay?.session ?? session;
+  const position = getSessionPosition(viewSession);
+  const status = useMemo(() => getSessionStatus(viewSession), [viewSession]);
+  const replay = getReplayState(viewSession);
+  const history = getMoveHistory(viewSession);
   const boardSquares = orientedBoardSquares(orientation);
   const boardPosition = setupDraft ? { ...position, pieces: setupDraft.pieces, activeColor: setupDraft.activeColor, castlingRights: setupDraft.castlingRights } : position;
   const selected = selectedSquare;
   const legalIntents = selected && !setupDraft ? legalIntentsFrom(position, selected) : [];
   const legalTargets = new Set(legalIntents.map((intent) => formatSquare(intent.to)));
-  const timeout = clock.flaggedColor ? getTimeoutOutcome(position, clock.flaggedColor) : null;
-  const gameOver = status.kind === "checkmate" || status.kind === "stalemate" || status.kind === "draw" || status.kind === "invalid-position" || timeout !== null;
+  const timeout = clock.flaggedColor ? getTimeoutOutcome(activePosition, clock.flaggedColor) : null;
+  const viewTimeout = archiveReplay ? null : timeout;
+  const gameOver = status.kind === "checkmate" || status.kind === "stalemate" || status.kind === "draw" || status.kind === "invalid-position" || viewTimeout !== null;
+  const activeGameOver = activeStatus.kind === "checkmate" || activeStatus.kind === "stalemate" || activeStatus.kind === "draw" || activeStatus.kind === "invalid-position" || timeout !== null;
   const replaying = replay !== null;
+  const archivedGames = archiveInspection.status === "available" ? archiveInspection.games : [];
+  const selectedArchivedGame = archiveReplay ? archivedGames.find((game) => game.id === archiveReplay.id) : undefined;
 
   useEffect(() => {
     if (!clock.running) return;
@@ -138,8 +174,8 @@ function App() {
   }, [clock.running]);
 
   useEffect(() => {
-    if (gameOver && clock.running) setClock((current) => pauseClock(current, Date.now()));
-  }, [gameOver, clock.running]);
+    if (activeGameOver && clock.running) setClock((current) => pauseClock(current, Date.now()));
+  }, [activeGameOver, clock.running]);
 
   useEffect(() => {
     saveNowRef.current();
@@ -156,6 +192,37 @@ function App() {
     window.addEventListener("pagehide", persistOnHide);
     return () => window.removeEventListener("pagehide", persistOnHide);
   }, []);
+
+  useEffect(() => {
+    const result = completedResult(activeStatus, timeout);
+    if (!result) {
+      completionEffectSignature.current = null;
+      return;
+    }
+    const pgn = serializeSessionPGN(activeSession, result);
+    const signature = `${gameInstanceId}\u0000${result}\u0000${pgn}`;
+    if (completionEffectSignature.current === signature) return;
+    completionEffectSignature.current = signature;
+    let id = archivedCompletionIds.current.get(signature);
+    if (!id) {
+      id = `${gameInstanceId}-${runtimeId()}`;
+      archivedCompletionIds.current.set(signature, id);
+    }
+    try {
+      const entry = createCompletedGameArchiveEntry(activeSession, result, id);
+      const written = saveCompletedGameToArchive(entry);
+      setArchiveInspection(inspectCompletedGameArchive());
+      if (written.status === "saved" || written.status === "duplicate") {
+        setPendingArchiveEntry(null);
+        setArchiveNotice(written.status === "saved" ? "Completed game saved in the local archive." : "Completed game is already in the local archive.");
+      } else {
+        setPendingArchiveEntry(entry);
+        setArchiveNotice(written.message);
+      }
+    } catch (error) {
+      setArchiveNotice(error instanceof Error ? `Completed game could not be archived: ${error.message}` : "Completed game could not be archived.");
+    }
+  }, [activeSession, activeStatus, gameInstanceId, timeout]);
 
   useEffect(() => {
     if (pendingPromotion) {
@@ -206,6 +273,7 @@ function App() {
   }
 
   function resetGame() {
+    setGameInstanceId(runtimeId());
     setSession(createGameSession());
     setSelectedSquare(null);
     setPendingPromotion(null);
@@ -241,6 +309,7 @@ function App() {
       return;
     }
     setSession(createGameSession(decision.position));
+    setGameInstanceId(runtimeId());
     setClock(createChessClock(clockPreset, decision.position.activeColor));
     setFenText(decision.fen);
     setFenMessage("Position setup loaded. Move history starts from this position.");
@@ -271,10 +340,32 @@ function App() {
       return;
     }
     setSession(createGameSession(decision.position));
+    setGameInstanceId(runtimeId());
     setClock(createChessClock(clockPreset, decision.position.activeColor));
     setSelectedSquare(null);
     setPendingPromotion(null);
     setFenMessage("Position loaded. Move history starts from this position.");
+  }
+
+  function retryArchiveSave() {
+    if (!pendingArchiveEntry) return;
+    const result = saveCompletedGameToArchive(pendingArchiveEntry);
+    setArchiveInspection(inspectCompletedGameArchive());
+    if (result.status === "saved" || result.status === "duplicate") {
+      setPendingArchiveEntry(null);
+      setArchiveNotice(result.status === "saved" ? "Completed game saved in the local archive." : "Completed game is already in the local archive.");
+    } else setArchiveNotice(result.message);
+  }
+
+  function deleteArchivedGame(id: string) {
+    if (!window.confirm("Delete this archived game? This cannot be undone.")) return;
+    const result = deleteCompletedGameFromArchive(id);
+    setArchiveInspection(inspectCompletedGameArchive());
+    if (result.status === "deleted") {
+      if (archiveReplay?.id === id) setArchiveReplay(null);
+      setArchiveNotice("Archived game deleted.");
+    } else if (result.status === "not-found") setArchiveNotice("That archived game is no longer available.");
+    else if (result.status === "preserved" || result.status === "unavailable") setArchiveNotice(result.message);
   }
 
   function cancelPromotion() {
@@ -303,12 +394,13 @@ function App() {
 
   function exportPgn() {
     let result: PGNResult = "*";
-    if (timeout) result = timeout.kind === "draw" ? "1/2-1/2" : timeout.winner === "white" ? "1-0" : "0-1";
+    if (archiveReplay) result = selectedArchivedGame?.result ?? "*";
+    else if (viewTimeout) result = viewTimeout.kind === "draw" ? "1/2-1/2" : viewTimeout.winner === "white" ? "1-0" : "0-1";
     else if (status.kind === "checkmate") result = status.winner === "white" ? "1-0" : "0-1";
     else if (status.kind === "draw" || status.kind === "stalemate") result = "1/2-1/2";
-    setPgnText(serializeSessionPGN(session, result));
+    setPgnText(serializeSessionPGN(archiveReplay ? viewSession : session, result));
     setPgnPreview(null);
-    setPgnMessage("Current session exported as PGN.");
+    setPgnMessage(archiveReplay ? "Archived game exported as PGN." : "Current session exported as PGN.");
   }
 
   function previewPgn() {
@@ -323,15 +415,23 @@ function App() {
 
   function moveReplay(target: ReturnType<typeof stepReplay>) {
     if (target) {
-      setSession(target);
+      if (archiveReplay) setArchiveReplay({ ...archiveReplay, session: target });
+      else setSession(target);
       setSelectedSquare(null);
     }
   }
 
+  function seekHistory(index: number) {
+    if (!replaying && !archiveReplay) setClock(pauseClock(clock, Date.now()));
+    const base = replaying ? viewSession : openReplay(viewSession);
+    moveReplay(seekReplay(base, index));
+  }
+
   const turnLabel = (setupDraft?.activeColor ?? position.activeColor) === "white" ? "White to move" : "Black to move";
   const resultDetail = status.kind === "checkmate" ? label(status.winner) : status.kind === "draw" ? status.reason.replaceAll("-", " ") : undefined;
-  const outcomeLabel = setupDraft ? "Temporary position draft" : timeout
-    ? timeout.kind === "win" ? `Flag fall — ${label(timeout.winner)} wins` : "Flag fall — draw, no mating material"
+  const outcomeLabel = setupDraft ? "Temporary position draft" : selectedArchivedGame
+    ? `Archived game · ${completedGameResultLabel(selectedArchivedGame.result)}` : viewTimeout
+    ? viewTimeout.kind === "win" ? `Flag fall — ${label(viewTimeout.winner)} wins` : "Flag fall — draw, no mating material"
     : replay ? (replay.index < 0 ? "Replay · before first move" : `Replay · move ${replay.index + 1} of ${replay.totalMoves}`)
       : gameOver ? statusText(status.kind, resultDetail) : turnLabel;
 
@@ -349,11 +449,12 @@ function App() {
           <p className="lede">A local two-player game, powered by the V2 rules engine. Choose a piece, then a highlighted square.</p>
           <div className="turn-card" aria-live="polite" aria-atomic="true">
             <span className={`turn-indicator ${setupDraft?.activeColor ?? position.activeColor}`} aria-hidden="true" />
-            <div><strong>{outcomeLabel}</strong><span>{setupDraft ? `${turnLabel} in draft. The active game remains unchanged.` : timeout ? timeout.kind === "win" ? `${label(timeout.winner)} has mating material.` : "The opponent cannot checkmate." : status.kind === "check" ? "The king is under attack." : status.kind === "active" ? "Both sides are ready." : "Game status"}</span></div>
+            <div><strong>{outcomeLabel}</strong><span>{setupDraft ? `${turnLabel} in draft. The active game remains unchanged.` : viewTimeout ? viewTimeout.kind === "win" ? `${label(viewTimeout.winner)} has mating material.` : "The opponent cannot checkmate." : status.kind === "check" ? "The king is under attack." : status.kind === "active" ? "Both sides are ready." : "Game status"}</span></div>
           </div>
           <section className="clock-panel" aria-label="Chess clock">
             <div className="clock-heading"><h2>Chess clock</h2><label htmlFor="clock-preset">Time control</label></div>
-            <select id="clock-preset" value={clockPreset} disabled={session.cursor > 0 || clock.started || replaying || setupDraft !== null}
+            {archiveReplay && <p className="archive-clock-note">Archive replay is read-only; the live game clock is paused.</p>}
+            <select id="clock-preset" value={clockPreset} disabled={session.cursor > 0 || clock.started || replaying || setupDraft !== null || archiveReplay !== null}
               onChange={(event) => {
                 const preset = event.target.value as ClockPresetId;
                 setClockPreset(preset);
@@ -365,14 +466,36 @@ function App() {
               <div className={clock.activeColor === "white" ? "clock-active" : ""}><span>White</span><strong aria-label={`White ${formatClockTime(clock.whiteMilliseconds)} remaining`}>{formatClockTime(clock.whiteMilliseconds)}</strong></div>
               <div className={clock.activeColor === "black" ? "clock-active" : ""}><span>Black</span><strong aria-label={`Black ${formatClockTime(clock.blackMilliseconds)} remaining`}>{formatClockTime(clock.blackMilliseconds)}</strong></div>
             </div>
-            <button className="clock-toggle" type="button" disabled={replaying || setupDraft !== null || clock.flaggedColor !== null || (gameOver && !timeout)}
+            <button className="clock-toggle" type="button" disabled={replaying || setupDraft !== null || archiveReplay !== null || clock.flaggedColor !== null || (activeGameOver && !timeout)}
               onClick={() => setClock((current) => current.running ? pauseClock(current, Date.now()) : startClock(current, Date.now()))}>
               {clock.running ? "Pause clock" : clock.started ? "Resume clock" : "Start clock"}
             </button>
-            {timeout && <p className="clock-result" role="status">{outcomeLabel}</p>}
+            {viewTimeout && <p className="clock-result" role="status">{outcomeLabel}</p>}
+          </section>
+          <section className="archive-panel" aria-labelledby="archive-title">
+            <button id="archive-title" className="archive-toggle" type="button" aria-expanded={archivePanelOpen}
+              onClick={() => setArchivePanelOpen((open) => !open)}>
+              Completed games ({archivedGames.length})
+            </button>
+            {archiveNotice && <p className="archive-status" role="status" aria-live="polite">{archiveNotice}</p>}
+            {archivePanelOpen && <div className="archive-content">
+              <p className="archive-note">Stored only in this browser. Archived games open in read-only replay.</p>
+              {archiveInspection.status !== "available" && <p className="archive-error" role="alert">{archiveInspection.message}</p>}
+              {pendingArchiveEntry && <button type="button" className="archive-retry" onClick={retryArchiveSave}>Retry saving completed game</button>}
+              {archiveInspection.status === "available" && archivedGames.length === 0
+                ? <p className="archive-empty">No completed games saved yet.</p>
+                : <ul className="archive-list">{archivedGames.map((game) => <li key={game.id}>
+                  <button type="button" className="archive-open" aria-current={archiveReplay?.id === game.id ? "true" : undefined}
+                    disabled={clock.running || setupDraft !== null || pendingPromotion !== null || replaying}
+                    onClick={() => { setSelectedSquare(null); setArchiveReplay({ id: game.id, session: openReplay(game.session) }); }}>
+                    {completedGameLabel(game)}
+                  </button>
+                  <button type="button" className="archive-delete" aria-label={`Delete ${completedGameLabel(game)}`} onClick={() => deleteArchivedGame(game.id)}>Delete</button>
+                </li>)}</ul>}
+            </div>}
           </section>
           <div className="session-actions">
-            <button className="reset-button" type="button" onClick={resetGame} disabled={setupDraft !== null}>New game</button>
+            <button className="reset-button" type="button" onClick={resetGame} disabled={setupDraft !== null || replaying}>New game</button>
             <button type="button" onClick={startPositionSetup} disabled={setupDraft !== null || replaying || clock.running || pendingPromotion !== null}>Set up position</button>
             <button type="button" className="orientation-toggle" aria-pressed={orientation === "black"}
               onClick={() => setOrientation((current) => current === "white" ? "black" : "white")}>Flip board</button>
@@ -420,12 +543,12 @@ function App() {
           </section>}
           <p className="save-status" role="status" aria-live="polite">{saveNotice}</p>
           {!replaying ? <button className="replay-toggle" type="button" onClick={() => { setSelectedSquare(null); setClock(pauseClock(clock, Date.now())); setSession(openReplay(session)); }} disabled={history.length === 0 || setupDraft !== null}>Review moves</button> : <div className="replay-controls" aria-label="Replay controls">
-            <button type="button" aria-label="Replay from start" onClick={() => moveReplay(firstReplayPosition(session))} disabled={replay.atStart}>|◀</button>
-            <button type="button" aria-label="Previous replay move" onClick={() => moveReplay(stepReplay(session, "previous"))} disabled={replay.atStart}>◀</button>
+            <button type="button" aria-label="Replay from start" onClick={() => moveReplay(firstReplayPosition(viewSession))} disabled={replay.atStart}>|◀</button>
+            <button type="button" aria-label="Previous replay move" onClick={() => moveReplay(stepReplay(viewSession, "previous"))} disabled={replay.atStart}>◀</button>
             <span aria-live="polite">{replay.index < 0 ? "Start" : `${replay.index + 1} / ${replay.totalMoves}`}</span>
-            <button type="button" aria-label="Next replay move" onClick={() => moveReplay(stepReplay(session, "next"))} disabled={replay.atEnd}>▶</button>
-            <button type="button" aria-label="Replay to end" onClick={() => moveReplay(lastReplayPosition(session))} disabled={replay.atEnd}>▶|</button>
-            <button type="button" onClick={() => { setSession(closeReplay(session)); setSelectedSquare(null); }}>Exit review</button>
+            <button type="button" aria-label="Next replay move" onClick={() => moveReplay(stepReplay(viewSession, "next"))} disabled={replay.atEnd}>▶</button>
+            <button type="button" aria-label="Replay to end" onClick={() => moveReplay(lastReplayPosition(viewSession))} disabled={replay.atEnd}>▶|</button>
+            <button type="button" onClick={() => { if (archiveReplay) setArchiveReplay(null); else setSession(closeReplay(session)); setSelectedSquare(null); }}>{archiveReplay ? "Exit archive replay" : "Exit review"}</button>
             <span className="replay-hint-note" role="note">Select a piece to see legal-move hints. Moves cannot be played in review.</span>
           </div>}
           <p className="keyboard-hint">Keyboard and touch: focus a square and press Enter or Space.</p>
@@ -457,12 +580,7 @@ function App() {
           {history.length > 0 && <ol className="move-history" aria-label="Move history">
             {history.map((move, index) => <li key={`${formatSquare(move.from)}-${formatSquare(move.to)}-${index}`}>
             <button type="button" disabled={setupDraft !== null} aria-current={replay?.index === index ? "step" : undefined}
-                onClick={() => {
-                  if (!replaying) { setSelectedSquare(null); setClock(pauseClock(clock, Date.now())); setSession(openReplay(session)); }
-                  const base = replaying ? session : openReplay(session);
-                  const destination = seekReplay(base, index);
-                  if (destination) { setSession(destination); setSelectedSquare(null); }
-                }}>{moveLabel(move, index)}</button>
+                onClick={() => seekHistory(index)}>{moveLabel(move, index)}</button>
             </li>)}
           </ol>}
         </div>
