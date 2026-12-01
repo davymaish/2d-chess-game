@@ -31,6 +31,7 @@ h1 { margin: 0; font: 500 clamp(54px, 7vw, 88px)/.96 'Manrope', sans-serif; lett
 .clock-readouts .clock-active { color: #101820; background: #c4d893; border-color: #c4d893; }
 .clock-readouts strong { font-size: 14px; }.clock-toggle { margin-top: 10px; padding: 8px 13px; color: #c4d893; background: transparent; border: 1px solid #c4d89380; cursor: pointer; }
 .clock-toggle:disabled { opacity: .45; cursor: not-allowed; }.clock-result { margin: 10px 0 0; color: #f0d68a; font-size: 12px; }
+.archive-clock-note { margin: 8px 0 0; color: #f0d68a; font-size: 10px; line-height: 1.5; }
 .reset-button { margin-top: 20px; padding: 11px 17px; color: #16201d; font-weight: 700; background: #c4d893; border: 0; cursor: pointer; }
 .reset-button:hover { background: #d5e6a4; }
 .session-actions, .replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
@@ -47,6 +48,23 @@ h1 { margin: 0; font: 500 clamp(54px, 7vw, 88px)/.96 'Manrope', sans-serif; lett
 .move-history button[aria-current="step"] { color: #101820; background: #c4d893; }
 .session-actions button:focus-visible, .replay-controls button:focus-visible, .replay-toggle:focus-visible, .move-history button:focus-visible { outline: 2px solid #e9c46a; outline-offset: 2px; }
 .keyboard-hint { color: #81918a; font-size: 10px; line-height: 1.6; margin-top: 22px; }
+.archive-panel { max-width: 350px; margin-top: 14px; background: #1b282e; border: 1px solid #ffffff18; }
+.archive-toggle { width: 100%; min-height: 40px; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; color: #dce5dc; background: transparent; border: 0; text-align: left; font: 600 12px 'Manrope', sans-serif; cursor: pointer; }
+.archive-toggle::after { content: '＋'; color: #c4d893; font: 14px 'DM Mono', monospace; }
+.archive-toggle[aria-expanded="true"]::after { content: '−'; }
+.archive-content { padding: 0 12px 12px; }
+.archive-note, .archive-empty, .archive-error, .archive-status { margin: 6px 0 10px; color: #9fafa8; font-size: 10px; line-height: 1.5; }
+.archive-error { color: #f0b5a7; }
+.archive-status { color: #f0d68a; }
+.archive-list { max-height: 220px; overflow: auto; display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.archive-list li { display: flex; align-items: stretch; gap: 6px; }
+.archive-list button { min-height: 34px; color: #bdc9c2; background: #111a20; border: 1px solid #ffffff18; font: 10px 'DM Mono', monospace; cursor: pointer; }
+.archive-list .archive-open { flex: 1; padding: 7px 8px; text-align: left; }
+.archive-list .archive-open[aria-current="true"] { color: #101820; background: #c4d893; border-color: #c4d893; }
+.archive-list .archive-delete { padding: 6px 8px; color: #e2a99a; }
+.archive-list button:disabled { opacity: .45; cursor: not-allowed; }
+.archive-retry { min-height: 34px; padding: 7px 9px; color: #f0d68a; background: #111a20; border: 1px solid #f0d68a66; font-size: 10px; cursor: pointer; }
+.archive-toggle:focus-visible, .archive-list button:focus-visible, .archive-retry:focus-visible { outline: 2px solid #e9c46a; outline-offset: 2px; }
 .fen-panel { max-width: 420px; margin-top: 18px; padding: 13px; background: #1b282e; border: 1px solid #ffffff18; }
 .fen-panel h2 { margin: 0 0 9px; font: 600 13px 'Manrope', sans-serif; }.fen-panel label { color: #9fafa8; font: 10px 'DM Mono', monospace; }
 .fen-panel textarea { display: block; width: 100%; margin-top: 7px; padding: 9px; resize: vertical; color: #e5ebe5; background: #111a20; border: 1px solid #ffffff24; font: 11px/1.5 'DM Mono', monospace; }
