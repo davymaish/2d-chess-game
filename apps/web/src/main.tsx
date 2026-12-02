@@ -9,6 +9,7 @@ import {
 import type { MoveIntent, MoveRecord, PGNResult, ParsedPGN, PromotionPieceKind, Square } from "@2d-chess/chess-core";
 import { legalIntentsFrom } from "./game.js";
 import { FEN_REPLACEMENT_CONFIRMATION, hasFenReplacementProgress, prepareFenImport } from "./fen-import.js";
+import { createPositionLink, readPositionLink } from "./position-link.js";
 import { serializeSessionPGN } from "./pgn-session.js";
 import { inspectGameSaveStorage, saveGameToStorage } from "./persistence.js";
 import type { SaveInspection } from "./persistence.js";
@@ -118,6 +119,7 @@ function App() {
   const [orientation, setOrientation] = useState<BoardOrientation>("white");
   const [fenText, setFenText] = useState("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
   const [fenMessage, setFenMessage] = useState("");
+  const [shareLink, setShareLink] = useState("");
   const [pgnText, setPgnText] = useState("");
   const [pgnMessage, setPgnMessage] = useState("");
   const [pgnPreview, setPgnPreview] = useState<ParsedPGN | null>(null);
@@ -130,6 +132,7 @@ function App() {
   const [gameInstanceId, setGameInstanceId] = useState(runtimeId);
   const archivedCompletionIds = useRef(new Map<string, string>());
   const completionEffectSignature = useRef<string | null>(null);
+  const positionLinkHandled = useRef(false);
   const [setupDraft, setSetupDraft] = useState<PositionDraft | null>(null);
   const [setupTool, setSetupTool] = useState<PositionDraft["pieces"][number]["piece"] | "erase" | null>(null);
   const [setupMessage, setSetupMessage] = useState("");
@@ -198,6 +201,24 @@ function App() {
     const persistOnHide = () => saveNowRef.current();
     window.addEventListener("pagehide", persistOnHide);
     return () => window.removeEventListener("pagehide", persistOnHide);
+  }, []);
+
+  useEffect(() => {
+    setShareLink("");
+  }, [position]);
+
+  useEffect(() => {
+    if (positionLinkHandled.current) return;
+    positionLinkHandled.current = true;
+    const incoming = readPositionLink(window.location.hash);
+    if (incoming.kind === "none") return;
+    if (incoming.kind === "invalid" || incoming.kind === "unsupported") {
+      setFenMessage(incoming.message);
+      return;
+    }
+    if (importFen(incoming.fen, "Position loaded from the link. Move history starts from this position.", "Position link cancelled; the current game was not changed.")) {
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
+    }
   }, []);
 
   useEffect(() => {
@@ -287,6 +308,7 @@ function App() {
     setClock(createChessClock(clockPreset));
     setFenText("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
     setFenMessage("");
+    setShareLink("");
     setSetupDraft(null);
     setSetupTool(null);
   }
@@ -332,26 +354,52 @@ function App() {
     setSetupDraft(placeDraftPiece(setupDraft, square, setupTool === "erase" ? null : setupTool));
   }
 
-  function loadFen() {
+  function importFen(fen: string, successMessage: string, cancelledMessage: string): boolean {
     const decision = prepareFenImport(
-      fenText,
+      fen,
       hasFenReplacementProgress(session, clock.started, pendingPromotion !== null),
       () => window.confirm(FEN_REPLACEMENT_CONFIRMATION),
     );
     if (decision.kind === "cancelled") {
-      setFenMessage("Position load cancelled; the current game was not changed.");
-      return;
+      setFenText(fen);
+      setFenMessage(cancelledMessage);
+      return false;
     }
     if (decision.kind === "invalid") {
+      setFenText(fen);
       setFenMessage(decision.message);
-      return;
+      return false;
     }
     setSession(createGameSession(decision.position));
     setGameInstanceId(runtimeId());
     setClock(createChessClock(clockPreset, decision.position.activeColor));
     setSelectedSquare(null);
     setPendingPromotion(null);
-    setFenMessage("Position loaded. Move history starts from this position.");
+    setFenText(fen);
+    setShareLink("");
+    setFenMessage(successMessage);
+    return true;
+  }
+
+  function loadFen() {
+    importFen(fenText, "Position loaded. Move history starts from this position.", "Position load cancelled; the current game was not changed.");
+  }
+
+  async function copyPositionLink() {
+    const link = createPositionLink(window.location.href, serializeFEN(position));
+    if (!link) {
+      setFenMessage("This position is too large to fit in a shareable link.");
+      return;
+    }
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
+      await navigator.clipboard.writeText(link);
+      setShareLink("");
+      setFenMessage("Position link copied to the clipboard.");
+    } catch {
+      setShareLink(link);
+      setFenMessage("Clipboard access was unavailable. Select and copy the link below.");
+    }
   }
 
   function retryArchiveSave() {
@@ -652,7 +700,11 @@ function App() {
             <div className="fen-actions">
               <button type="button" onClick={() => { setFenText(serializeFEN(position)); setFenMessage("Current position exported to the field."); }}>Show current FEN</button>
               <button type="button" disabled={replaying || setupDraft !== null} onClick={loadFen}>Load position</button>
+              <button type="button" disabled={setupDraft !== null} onClick={copyPositionLink}>Copy position link</button>
             </div>
+            {shareLink && <label className="share-link-label" htmlFor="share-link-fallback">Shareable position link
+              <input id="share-link-fallback" className="share-link-fallback" type="url" readOnly value={shareLink} onFocus={(event) => event.currentTarget.select()} />
+            </label>}
             <p className="fen-message" role="status" aria-live="polite">{fenMessage}</p>
           </section>
           <section className="pgn-panel" aria-labelledby="pgn-title">
