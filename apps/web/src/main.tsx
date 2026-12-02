@@ -30,9 +30,14 @@ import {
   completedGameLabel,
   completedGameResultLabel,
   createCompletedGameArchiveEntry,
+  inspectCompletedArchiveBackup,
   deleteCompletedGameFromArchive,
   inspectCompletedGameArchive,
+  restoreCompletedArchiveBackup,
   saveCompletedGameToArchive,
+  serializeCompletedArchiveBackup,
+  summarizeCompletedGames,
+  COMPLETED_ARCHIVE_MAX_BYTES,
 } from "./completed-archive.js";
 import type { CompletedGameArchiveEntry, CompletedGameResult } from "./completed-archive.js";
 import {
@@ -120,6 +125,7 @@ function App() {
   const [archivePanelOpen, setArchivePanelOpen] = useState(false);
   const [archiveNotice, setArchiveNotice] = useState("");
   const [pendingArchiveEntry, setPendingArchiveEntry] = useState<CompletedGameArchiveEntry | null>(null);
+  const archiveBackupInputRef = useRef<HTMLInputElement | null>(null);
   const [archiveReplay, setArchiveReplay] = useState<{ readonly id: string; readonly session: ReturnType<typeof createGameSession> } | null>(null);
   const [gameInstanceId, setGameInstanceId] = useState(runtimeId);
   const archivedCompletionIds = useRef(new Map<string, string>());
@@ -165,6 +171,7 @@ function App() {
   const activeGameOver = activeStatus.kind === "checkmate" || activeStatus.kind === "stalemate" || activeStatus.kind === "draw" || activeStatus.kind === "invalid-position" || timeout !== null;
   const replaying = replay !== null;
   const archivedGames = archiveInspection.status === "available" ? archiveInspection.games : [];
+  const archiveSummary = summarizeCompletedGames(archivedGames);
   const selectedArchivedGame = archiveReplay ? archivedGames.find((game) => game.id === archiveReplay.id) : undefined;
 
   useEffect(() => {
@@ -368,6 +375,71 @@ function App() {
     else if (result.status === "preserved" || result.status === "unavailable") setArchiveNotice(result.message);
   }
 
+  function downloadArchiveBackup() {
+    if (archiveInspection.status !== "available") {
+      setArchiveNotice("The local archive is unavailable; no backup was created.");
+      return;
+    }
+    try {
+      const serialized = serializeCompletedArchiveBackup(archiveInspection.games);
+      const url = URL.createObjectURL(new Blob([serialized], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `chess-v2-completed-games-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      setArchiveNotice("Completed-game backup downloaded.");
+    } catch (error) {
+      setArchiveNotice(error instanceof Error ? `Backup could not be created: ${error.message}` : "Backup could not be created.");
+    }
+  }
+
+  async function restoreArchiveBackup(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (file.size > COMPLETED_ARCHIVE_MAX_BYTES) {
+      setArchiveNotice("Backup file exceeds the 2 MiB limit and was not read.");
+      return;
+    }
+    let serialized: string;
+    try { serialized = await file.text(); }
+    catch {
+      setArchiveNotice("Backup file could not be read.");
+      return;
+    }
+    const backup = inspectCompletedArchiveBackup(serialized);
+    if (backup.status !== "valid") {
+      setArchiveNotice(`Backup rejected: ${backup.message}`);
+      return;
+    }
+    const current = inspectCompletedGameArchive();
+    setArchiveInspection(current);
+    if (current.status !== "available") {
+      setArchiveNotice(`Restore stopped; the current archive was left untouched. ${current.message}`);
+      return;
+    }
+    const existingIds = new Set(current.games.map((game) => game.id));
+    const importedCount = backup.games.filter((game) => !existingIds.has(game.id)).length;
+    const skippedCount = backup.games.length - importedCount;
+    const confirmed = window.confirm(
+      `Restore ${importedCount} new game${importedCount === 1 ? "" : "s"} from ${file.name}? `
+      + `${skippedCount} game${skippedCount === 1 ? "" : "s"} with existing IDs will be skipped. `
+      + "Existing games will be kept; this backup will be added to the local archive.",
+    );
+    if (!confirmed) {
+      setArchiveNotice("Backup restore cancelled; the local archive was not changed.");
+      return;
+    }
+    const result = restoreCompletedArchiveBackup(serialized);
+    setArchiveInspection(inspectCompletedGameArchive());
+    if (result.status === "restored") {
+      setArchiveNotice(`Backup restored: ${result.imported} added, ${result.skipped} duplicate${result.skipped === 1 ? "" : "s"} skipped.`);
+    } else setArchiveNotice(`Backup restore failed; existing games were preserved. ${result.message}`);
+  }
+
   function cancelPromotion() {
     if (pendingPromotion) promotionReturnFocusRef.current = formatSquare(pendingPromotion.from);
     setPendingPromotion(null);
@@ -480,8 +552,29 @@ function App() {
             {archiveNotice && <p className="archive-status" role="status" aria-live="polite">{archiveNotice}</p>}
             {archivePanelOpen && <div className="archive-content">
               <p className="archive-note">Stored only in this browser. Archived games open in read-only replay.</p>
+              <div className="archive-backup-actions">
+                <button type="button" onClick={downloadArchiveBackup} disabled={archiveInspection.status !== "available"}>Download backup</button>
+                <button type="button" onClick={() => archiveBackupInputRef.current?.click()} disabled={archiveInspection.status !== "available"}>Restore backup</button>
+                <input ref={archiveBackupInputRef} className="sr-only" type="file" accept=".json,application/json" aria-label="Choose a completed-game backup file" tabIndex={-1} onChange={restoreArchiveBackup} />
+              </div>
+              <p className="archive-format-note">JSON format: {"2d-chess-completed-games"} v1, up to 2 MiB. Restore validates the full file, adds new IDs, and skips duplicates.</p>
               {archiveInspection.status !== "available" && <p className="archive-error" role="alert">{archiveInspection.message}</p>}
               {pendingArchiveEntry && <button type="button" className="archive-retry" onClick={retryArchiveSave}>Retry saving completed game</button>}
+              {archiveInspection.status === "available" && <section className="archive-summary" aria-labelledby="archive-summary-title">
+                <h3 id="archive-summary-title">History summary</h3>
+                <p>{archiveSummary.totalGames} completed {archiveSummary.totalGames === 1 ? "game" : "games"}</p>
+                <table>
+                  <caption>Win, draw, loss counts by side</caption>
+                  <thead><tr><th scope="col">Side</th><th scope="col">W</th><th scope="col">D</th><th scope="col">L</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">White</th><td>{archiveSummary.white.wins}</td><td>{archiveSummary.white.draws}</td><td>{archiveSummary.white.losses}</td></tr>
+                    <tr><th scope="row">Black</th><td>{archiveSummary.black.wins}</td><td>{archiveSummary.black.draws}</td><td>{archiveSummary.black.losses}</td></tr>
+                  </tbody>
+                </table>
+                {archiveSummary.recentGames.length > 0 && <ol className="archive-recent" aria-label="Five most recent archived games">
+                  {archiveSummary.recentGames.map((game) => <li key={game.id}>{completedGameLabel(game)}</li>)}
+                </ol>}
+              </section>}
               {archiveInspection.status === "available" && archivedGames.length === 0
                 ? <p className="archive-empty">No completed games saved yet.</p>
                 : <ul className="archive-list">{archivedGames.map((game) => <li key={game.id}>
