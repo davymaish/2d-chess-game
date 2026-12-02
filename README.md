@@ -32,6 +32,8 @@ Select **Exit review** to return to the current game.
 
 FEN describes a chess position in six fields. Select **Show current FEN** to place the current position in the text box. Paste a valid FEN into the box and select **Load position** to start from that position. If the current game has progressed, the app asks before replacing it.
 
+Select **Copy position link** to share the current board position in a URL fragment limited to 512 characters. The link contains only the position, not the move history or clock. Opening a valid link starts from that position; if the current game has progressed, the app asks before replacing it. Invalid or oversized link data leaves the current game unchanged. If clipboard access is unavailable, select and copy the link shown below the buttons.
+
 ### PGN games
 
 Select **Export PGN** to put the current game's moves and result in the PGN text box. To inspect a PGN, paste it into the box and select **Preview import**. The preview shows the parsed game without changing the board; it does not load the imported game into play.

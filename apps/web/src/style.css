@@ -80,8 +80,9 @@ h1 { margin: 0; font: 500 clamp(54px, 7vw, 88px)/.96 'Manrope', sans-serif; lett
 .fen-panel { max-width: 420px; margin-top: 18px; padding: 13px; background: #1b282e; border: 1px solid #ffffff18; }
 .fen-panel h2 { margin: 0 0 9px; font: 600 13px 'Manrope', sans-serif; }.fen-panel label { color: #9fafa8; font: 10px 'DM Mono', monospace; }
 .fen-panel textarea { display: block; width: 100%; margin-top: 7px; padding: 9px; resize: vertical; color: #e5ebe5; background: #111a20; border: 1px solid #ffffff24; font: 11px/1.5 'DM Mono', monospace; }
+.share-link-label { display: block; margin-top: 9px; }.share-link-fallback { display: block; width: 100%; margin-top: 6px; padding: 8px; color: #e5ebe5; background: #111a20; border: 1px solid #ffffff24; font: 10px/1.5 'DM Mono', monospace; }
 .fen-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }.fen-actions button { min-height: 36px; padding: 7px 10px; color: #e5ebe5; background: #25343a; border: 1px solid #ffffff24; cursor: pointer; }
-.fen-actions button:disabled { opacity: .45; cursor: not-allowed; }.fen-actions button:focus-visible, .fen-panel textarea:focus-visible { outline: 2px solid #e9c46a; outline-offset: 2px; }
+.fen-actions button:disabled { opacity: .45; cursor: not-allowed; }.fen-actions button:focus-visible, .fen-panel textarea:focus-visible, .share-link-fallback:focus-visible { outline: 2px solid #e9c46a; outline-offset: 2px; }
 .fen-message { min-height: 1em; margin: 8px 0 0; color: #a8b4af; font-size: 11px; line-height: 1.5; }
 .setup-panel { max-width: 420px; margin-top: 14px; padding: 14px; background: #1b282e; border: 1px solid #c4d89366; }
 .setup-panel h2 { margin: 0 0 8px; font: 600 14px 'Manrope', sans-serif; }
