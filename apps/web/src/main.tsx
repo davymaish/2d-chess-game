@@ -8,6 +8,7 @@ import {
 } from "@2d-chess/chess-core";
 import type { MoveIntent, MoveRecord, PGNResult, ParsedPGN, PromotionPieceKind, Square } from "@2d-chess/chess-core";
 import { legalIntentsFrom } from "./game.js";
+import { isCurrentComputerResponse, randomLegalMove, scheduleComputerResponse } from "./computer-opponent.js";
 import { FEN_REPLACEMENT_CONFIRMATION, hasFenReplacementProgress, prepareFenImport } from "./fen-import.js";
 import { createPositionLink, readPositionLink } from "./position-link.js";
 import { serializeSessionPGN } from "./pgn-session.js";
@@ -112,6 +113,7 @@ function App() {
   const restored = initialSave.status === "available" ? initialSave.save : null;
   const [session, setSession] = useState(() => restored?.session ?? createGameSession());
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [computerOpponentEnabled, setComputerOpponentEnabled] = useState(false);
   const [keyboardFocusSquare, setKeyboardFocusSquare] = useState<Square>(() => orientedBoardSquares("white")[0]!);
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [clockPreset, setClockPreset] = useState<ClockPresetId>(() => restored?.clockPreset ?? "blitz-5-0");
@@ -138,6 +140,8 @@ function App() {
   const [setupMessage, setSetupMessage] = useState("");
   const promotionDialogRef = useRef<HTMLElement | null>(null);
   const promotionReturnFocusRef = useRef<string | null>(null);
+  const computerResponseCancelRef = useRef<() => void>(() => undefined);
+  const finishMoveRef = useRef<(intent: MoveIntent) => void>(() => undefined);
   const [saveNotice, setSaveNotice] = useState(() => initialSave.status === "available"
     ? "Saved game restored. The clock is paused; offline time is not charged."
     : initialSave.status === "legacy" ? initialSave.message
@@ -173,6 +177,8 @@ function App() {
   const gameOver = status.kind === "checkmate" || status.kind === "stalemate" || status.kind === "draw" || status.kind === "invalid-position" || viewTimeout !== null;
   const activeGameOver = activeStatus.kind === "checkmate" || activeStatus.kind === "stalemate" || activeStatus.kind === "draw" || activeStatus.kind === "invalid-position" || timeout !== null;
   const replaying = replay !== null;
+  const computerTurn = computerOpponentEnabled && archiveReplay === null && session.replayIndex === null
+    && setupDraft === null && pendingPromotion === null && !activeGameOver && activePosition.activeColor === "black";
   const archivedGames = archiveInspection.status === "available" ? archiveInspection.games : [];
   const archiveSummary = summarizeCompletedGames(archivedGames);
   const selectedArchivedGame = archiveReplay ? archivedGames.find((game) => game.id === archiveReplay.id) : undefined;
@@ -206,6 +212,34 @@ function App() {
   useEffect(() => {
     setShareLink("");
   }, [position]);
+
+  useEffect(() => {
+    if (!computerTurn) {
+      cancelComputerResponse();
+      return;
+    }
+    cancelComputerResponse();
+    const expectedSession = session;
+    const cancel = scheduleComputerResponse(
+      (callback, delay) => window.setTimeout(callback, delay),
+      (timer) => window.clearTimeout(timer),
+      () => {
+        if (computerResponseCancelRef.current === cancel) computerResponseCancelRef.current = () => undefined;
+        const current = persistenceRef.current;
+        const currentStatus = getSessionStatus(current.session);
+        const terminal = currentStatus.kind === "checkmate" || currentStatus.kind === "stalemate"
+          || currentStatus.kind === "draw" || currentStatus.kind === "invalid-position";
+        if (!isCurrentComputerResponse(expectedSession, current.session, true, terminal, current.clock.flaggedColor !== null)) return;
+        const intent = randomLegalMove(getSessionPosition(current.session));
+        if (intent) finishMoveRef.current(intent);
+      },
+    );
+    computerResponseCancelRef.current = cancel;
+    return () => {
+      cancel();
+      if (computerResponseCancelRef.current === cancel) computerResponseCancelRef.current = () => undefined;
+    };
+  }, [computerTurn, session]);
 
   useEffect(() => {
     if (positionLinkHandled.current) return;
@@ -265,6 +299,7 @@ function App() {
   }, [pendingPromotion]);
 
   function finishMove(intent: MoveIntent) {
+    cancelComputerResponse();
     const now = Date.now();
     const checkedClock = tickClock(clock, now);
     if (checkedClock.flaggedColor !== null) {
@@ -277,9 +312,22 @@ function App() {
     setClock((current) => switchClockSide(tickClock(current, now), result.session.snapshots[result.session.cursor]!.position.activeColor, now));
     setPendingPromotion(null);
   }
+  finishMoveRef.current = finishMove;
+
+  function cancelComputerResponse() {
+    const cancel = computerResponseCancelRef.current;
+    computerResponseCancelRef.current = () => undefined;
+    cancel();
+  }
+
+  function toggleComputerOpponent(event: React.ChangeEvent<HTMLInputElement>) {
+    cancelComputerResponse();
+    setSelectedSquare(null);
+    setComputerOpponentEnabled(event.currentTarget.checked);
+  }
 
   function selectSquare(square: Square) {
-    if ((gameOver && !replaying) || pendingPromotion) return;
+    if ((gameOver && !replaying) || pendingPromotion || computerTurn) return;
     setKeyboardFocusSquare(square);
     const currentSelected = selected;
     const name = formatSquare(square);
@@ -301,6 +349,7 @@ function App() {
   }
 
   function resetGame() {
+    cancelComputerResponse();
     setGameInstanceId(runtimeId());
     setSession(createGameSession());
     setSelectedSquare(null);
@@ -314,6 +363,7 @@ function App() {
   }
 
   function startPositionSetup() {
+    cancelComputerResponse();
     setSetupDraft(createPositionDraft(position));
     setSetupTool(null);
     setSetupMessage("Choose a piece, then a square. Choose Remove piece to clear a square.");
@@ -337,6 +387,7 @@ function App() {
       setSetupMessage(decision.message);
       return;
     }
+    cancelComputerResponse();
     setSession(createGameSession(decision.position));
     setGameInstanceId(runtimeId());
     setClock(createChessClock(clockPreset, decision.position.activeColor));
@@ -370,6 +421,7 @@ function App() {
       setFenMessage(decision.message);
       return false;
     }
+    cancelComputerResponse();
     setSession(createGameSession(decision.position));
     setGameInstanceId(runtimeId());
     setClock(createChessClock(clockPreset, decision.position.activeColor));
@@ -553,7 +605,7 @@ function App() {
     ? `Archived game · ${completedGameResultLabel(selectedArchivedGame.result)}` : viewTimeout
     ? viewTimeout.kind === "win" ? `Flag fall — ${label(viewTimeout.winner)} wins` : "Flag fall — draw, no mating material"
     : replay ? (replay.index < 0 ? "Replay · before first move" : `Replay · move ${replay.index + 1} of ${replay.totalMoves}`)
-      : gameOver ? statusText(status.kind, resultDetail) : turnLabel;
+      : gameOver ? statusText(status.kind, resultDetail) : computerTurn ? "Computer thinking" : turnLabel;
 
   return (
     <main className="app-shell">
@@ -566,10 +618,10 @@ function App() {
         <div className="game-info">
           <p className="eyebrow">A NEW FOUNDATION, NOW IN PLAY</p>
           <h1 id="game-title">Your move.</h1>
-          <p className="lede">A local two-player game, powered by the V2 rules engine. Choose a piece, then a highlighted square.</p>
+          <p className="lede">Play locally with another person, or switch on the random-move computer. Choose a piece, then a highlighted square.</p>
           <div className="turn-card" aria-live="polite" aria-atomic="true">
             <span className={`turn-indicator ${setupDraft?.activeColor ?? position.activeColor}`} aria-hidden="true" />
-            <div><strong>{outcomeLabel}</strong><span>{setupDraft ? `${turnLabel} in draft. The active game remains unchanged.` : viewTimeout ? viewTimeout.kind === "win" ? `${label(viewTimeout.winner)} has mating material.` : "The opponent cannot checkmate." : status.kind === "check" ? "The king is under attack." : status.kind === "active" ? "Both sides are ready." : "Game status"}</span></div>
+            <div><strong>{outcomeLabel}</strong><span>{computerTurn ? "Black is choosing a random legal move." : setupDraft ? `${turnLabel} in draft. The active game remains unchanged.` : viewTimeout ? viewTimeout.kind === "win" ? `${label(viewTimeout.winner)} has mating material.` : "The opponent cannot checkmate." : status.kind === "check" ? "The king is under attack." : status.kind === "active" ? "Both sides are ready." : "Game status"}</span></div>
           </div>
           <section className="clock-panel" aria-label="Chess clock">
             <div className="clock-heading"><h2>Chess clock</h2><label htmlFor="clock-preset">Time control</label></div>
@@ -628,12 +680,19 @@ function App() {
                 : <ul className="archive-list">{archivedGames.map((game) => <li key={game.id}>
                   <button type="button" className="archive-open" aria-current={archiveReplay?.id === game.id ? "true" : undefined}
                     disabled={clock.running || setupDraft !== null || pendingPromotion !== null || replaying}
-                    onClick={() => { setSelectedSquare(null); setArchiveReplay({ id: game.id, session: openReplay(game.session) }); }}>
+                    onClick={() => { cancelComputerResponse(); setSelectedSquare(null); setArchiveReplay({ id: game.id, session: openReplay(game.session) }); }}>
                     {completedGameLabel(game)}
                   </button>
                   <button type="button" className="archive-delete" aria-label={`Delete ${completedGameLabel(game)}`} onClick={() => deleteArchivedGame(game.id)}>Delete</button>
                 </li>)}</ul>}
             </div>}
+          </section>
+          <section className="opponent-panel" aria-labelledby="opponent-title">
+            <h2 id="opponent-title">Local opponent</h2>
+            <label><input type="checkbox" checked={computerOpponentEnabled}
+              disabled={replaying || archiveReplay !== null || setupDraft !== null || activeGameOver}
+              onChange={toggleComputerOpponent} /> Play against the random-move computer as White</label>
+            <p>Black selects a random legal move. This is a simple opponent, not a strength-calibrated engine.</p>
           </section>
           <div className="session-actions">
             <button className="reset-button" type="button" onClick={resetGame} disabled={setupDraft !== null || replaying}>New game</button>
@@ -641,12 +700,14 @@ function App() {
             <button type="button" className="orientation-toggle" aria-pressed={orientation === "black"}
               onClick={() => setOrientation((current) => current === "white" ? "black" : "white")}>Flip board</button>
             <button type="button" onClick={() => {
+              cancelComputerResponse();
               const next = undoSession(session);
               setSession(next);
               setClock(alignClockSide(pauseClock(clock, Date.now()), getSessionPosition(next).activeColor));
               setSelectedSquare(null);
             }} disabled={replaying || setupDraft !== null || session.cursor === 0}>Undo</button>
             <button type="button" onClick={() => {
+              cancelComputerResponse();
               const next = redoSession(session);
               setSession(next);
               setClock(alignClockSide(pauseClock(clock, Date.now()), getSessionPosition(next).activeColor));
@@ -683,7 +744,7 @@ function App() {
             <p className="setup-message" role="status" aria-live="polite">{setupMessage}</p>
           </section>}
           <p className="save-status" role="status" aria-live="polite">{saveNotice}</p>
-          {!replaying ? <button className="replay-toggle" type="button" onClick={() => { setSelectedSquare(null); setClock(pauseClock(clock, Date.now())); setSession(openReplay(session)); }} disabled={history.length === 0 || setupDraft !== null}>Review moves</button> : <div className="replay-controls" aria-label="Replay controls">
+          {!replaying ? <button className="replay-toggle" type="button" onClick={() => { cancelComputerResponse(); setSelectedSquare(null); setClock(pauseClock(clock, Date.now())); setSession(openReplay(session)); }} disabled={history.length === 0 || setupDraft !== null}>Review moves</button> : <div className="replay-controls" aria-label="Replay controls">
             <button type="button" aria-label="Replay from start" onClick={() => moveReplay(firstReplayPosition(viewSession))} disabled={replay.atStart}>|◀</button>
             <button type="button" aria-label="Previous replay move" onClick={() => moveReplay(stepReplay(viewSession, "previous"))} disabled={replay.atStart}>◀</button>
             <span aria-live="polite">{replay.index < 0 ? "Start" : `${replay.index + 1} / ${replay.totalMoves}`}</span>
@@ -751,6 +812,7 @@ function App() {
                   className={`square ${isLight ? "light" : "dark"}${isSelected ? " selected" : ""}${isTarget ? " target" : ""}`}
                   aria-label={`${name}, ${accessiblePiece}${setupDraft ? ", position setup square" : ""}${isSelected ? ", selected" : ""}${isTarget ? (replaying ? ", legal move hint" : ", legal destination") : ""}`}
                   aria-describedby={setupDraft ? "setup-help" : undefined}
+                  aria-disabled={computerTurn || undefined}
                   aria-pressed={isSelected}
                   onKeyDown={(event) => {
                     if (event.key === "Escape" && selectedSquare) {

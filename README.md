@@ -1,12 +1,14 @@
 # 2D Chess Game
 
-Play a local two-player game of chess in your browser. Both players use the same device; your in-progress game is saved in this browser.
+Play chess locally in your browser. Two people can share the device, or one person can play White against the optional local computer. Your in-progress game is saved in this browser.
 
 ## Play a game
 
 1. Select a piece belonging to the side to move. Its legal destinations are highlighted.
 2. Select a highlighted square to make the move. If a pawn reaches the far rank, choose its promotion piece.
 3. Use **New game** to start over, or **Flip board** to change which side is at the bottom.
+
+To play against the computer, enable **Play against the random-move computer as White**. The computer controls Black and chooses a random legal move after a short delay. It is intentionally simple and is not a strength-calibrated chess engine. Computer-opponent mode is local to the current page and is not saved as a player setting.
 
 The rules include castling, en passant, promotion, check, checkmate, and stalemate. Draws are recognized for insufficient material, the fifty-move rule, and threefold repetition.
 
@@ -52,4 +54,4 @@ Saved data stays in this browser and is not synced to an account or another devi
 
 ## What is available
 
-This is a local two-player game for people sharing one device. It does not include online multiplayer or a computer opponent.
+The app works locally in this browser. It does not include online multiplayer or a strong computer opponent.
