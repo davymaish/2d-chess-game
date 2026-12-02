@@ -36,11 +36,17 @@ FEN describes a chess position in six fields. Select **Show current FEN** to pla
 
 Select **Export PGN** to put the current game's moves and result in the PGN text box. To inspect a PGN, paste it into the box and select **Preview import**. The preview shows the parsed game without changing the board; it does not load the imported game into play.
 
-## Saving and privacy
+## Saving, completed games, and privacy
 
-The app automatically saves the in-progress game in this browser and restores it when you return. A saved clock is restored paused, and time spent with the app closed is not deducted. Completed games are not retained as an archive.
+The app automatically saves the in-progress game in this browser and restores it when you return. A saved clock is restored paused, and time spent with the app closed is not deducted. Completed games appear in the **Completed games** panel, where you can open read-only replays or delete individual games. The panel also derives win, draw, and loss totals for each side from the archived results.
 
-Saved data stays in this browser and is not synced to an account or another device. Clearing this site's browser data may remove the saved game.
+### Archive backups
+
+Select **Download backup** in the Completed games panel to save a JSON copy of the completed-game archive. The current format is `2d-chess-completed-games`, version 1, with a maximum file size of 2 MiB; it contains archived games, not the in-progress game or clock. The archive is bounded to 100 games and each game's validated move timeline is included.
+
+To restore, choose a backup with **Restore backup**. The file is validated before changes are offered. After confirmation, new game IDs are added to the current archive and IDs already present are skipped; restore does not replace the archive. Only the current documented format and version are supported.
+
+Saved data stays in this browser and is not synced to an account or another device. Clearing this site's browser data may remove the in-progress save and completed-game archive, so keep a downloaded backup separately if you want to preserve completed games.
 
 ## What is available
 

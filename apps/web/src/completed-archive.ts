@@ -40,6 +40,27 @@ export type ArchiveDeleteResult =
   | { readonly status: "deleted" | "not-found" }
   | { readonly status: "preserved" | "unavailable"; readonly message: string };
 
+export type ArchiveBackupInspection =
+  | { readonly status: "valid"; readonly games: readonly CompletedGameArchiveEntry[] }
+  | { readonly status: "invalid"; readonly message: string };
+
+export type ArchiveRestoreResult =
+  | { readonly status: "restored"; readonly imported: number; readonly skipped: number }
+  | { readonly status: "invalid" | "preserved" | "unavailable" | "full"; readonly message: string };
+
+export interface SideGameRecord {
+  readonly wins: number;
+  readonly draws: number;
+  readonly losses: number;
+}
+
+export interface CompletedGameArchiveSummary {
+  readonly totalGames: number;
+  readonly white: SideGameRecord;
+  readonly black: SideGameRecord;
+  readonly recentGames: readonly CompletedGameArchiveEntry[];
+}
+
 interface PersistedGame {
   readonly id: string;
   readonly completedAt: string;
@@ -202,6 +223,82 @@ function serializeArchive(games: readonly CompletedGameArchiveEntry[]): string {
   });
   if (byteLength(serialized) > COMPLETED_ARCHIVE_MAX_BYTES) fail("Completed-game archive would exceed the 2 MiB limit.");
   return serialized;
+}
+
+/** Serialize the current schema/version only; no clock, active save, or duplicate statistics are included. */
+export function serializeCompletedArchiveBackup(games: readonly CompletedGameArchiveEntry[]): string {
+  if (games.length > COMPLETED_ARCHIVE_MAX_GAMES) fail(`Completed-game archive cannot contain more than ${COMPLETED_ARCHIVE_MAX_GAMES} games.`);
+  const normalized = games.map((game) => normalizeGame(persistedFields(game)));
+  const ids = new Set<string>();
+  for (const game of normalized) {
+    if (ids.has(game.id)) fail("Completed-game archive contains duplicate game IDs.");
+    ids.add(game.id);
+  }
+  return serializeArchive(normalized);
+}
+
+/** Validate a complete backup against the current bounded schema before any restore is attempted. */
+export function inspectCompletedArchiveBackup(serialized: string): ArchiveBackupInspection {
+  try { return { status: "valid", games: parseArchive(serialized) }; }
+  catch (error) {
+    return { status: "invalid", message: error instanceof Error ? error.message : "Completed-game backup could not be validated." };
+  }
+}
+
+/** Restore additively. All backup and existing data are validated and limits checked before the single write. */
+export function restoreCompletedArchiveBackup(
+  serialized: string,
+  storageInput?: StorageLike | null,
+): ArchiveRestoreResult {
+  const backup = inspectCompletedArchiveBackup(serialized);
+  if (backup.status !== "valid") return { status: "invalid", message: backup.message };
+  const storage = getStorage(storageInput);
+  if (!storage) return { status: "unavailable", message: "Browser storage is unavailable." };
+  let raw: string | null;
+  try { raw = storage.getItem(COMPLETED_ARCHIVE_STORAGE_KEY); }
+  catch { return { status: "unavailable", message: "Completed games could not be read from browser storage." }; }
+  let existing: readonly CompletedGameArchiveEntry[];
+  try { existing = raw === null ? [] : parseArchive(raw); }
+  catch (error) {
+    return { status: "preserved", message: error instanceof Error ? error.message : "Invalid archive was left untouched." };
+  }
+
+  const existingIds = new Set(existing.map((game) => game.id));
+  const additions = backup.games.filter((game) => !existingIds.has(game.id));
+  const skipped = backup.games.length - additions.length;
+  if (additions.length === 0) return { status: "restored", imported: 0, skipped };
+  const merged = [...existing, ...additions];
+  if (merged.length > COMPLETED_ARCHIVE_MAX_GAMES) {
+    return { status: "full", message: `Restoring these games would exceed the ${COMPLETED_ARCHIVE_MAX_GAMES}-game archive limit.` };
+  }
+  let next: string;
+  try { next = serializeArchive(merged); }
+  catch (error) {
+    return { status: "full", message: error instanceof Error ? error.message : "Restored archive would exceed its storage limit." };
+  }
+  try { storage.setItem(COMPLETED_ARCHIVE_STORAGE_KEY, next); }
+  catch { return { status: "unavailable", message: "Backup could not be restored; browser storage may be blocked or full." }; }
+  return { status: "restored", imported: additions.length, skipped };
+}
+
+/** Derive totals and a date-sorted recent list from archive entries; nothing is separately persisted. */
+export function summarizeCompletedGames(games: readonly CompletedGameArchiveEntry[]): CompletedGameArchiveSummary {
+  let whiteWins = 0;
+  let blackWins = 0;
+  let draws = 0;
+  for (const game of games) {
+    if (game.result === "1-0") whiteWins += 1;
+    else if (game.result === "0-1") blackWins += 1;
+    else draws += 1;
+  }
+  return {
+    totalGames: games.length,
+    white: { wins: whiteWins, draws, losses: blackWins },
+    black: { wins: blackWins, draws, losses: whiteWins },
+    recentGames: [...games]
+      .sort((left, right) => Date.parse(right.completedAt) - Date.parse(left.completedAt))
+      .slice(0, 5),
+  };
 }
 
 /** Build and validate an immutable archive item from a completed live timeline. */
