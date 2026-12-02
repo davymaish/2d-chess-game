@@ -24,7 +24,7 @@ Available time controls are Bullet 1+0, Blitz 3+2, Blitz 5+0, Rapid 10+0, and Ra
 
 ## Review moves
 
-After at least one move, select **Review moves** to browse the game. Use the replay buttons or select a move in the history to jump through the game. The board is read-only during review. Select a piece to see legal-move hints for the position being reviewed; selecting a hinted square will not make a move.
+After at least one move, select **Review moves** to browse the game. The move history uses standard algebraic notation (SAN), including captures, castling, promotions, check, and checkmate. Use the replay buttons or select a move in the history to jump through the game. The board is read-only during review. Select a piece to see legal-move hints for the position being reviewed; selecting a hinted square will not make a move.
 
 Select **Exit review** to return to the current game.
 

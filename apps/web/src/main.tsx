@@ -6,8 +6,9 @@ import {
   pieceAt,
   serializeFEN,
 } from "@2d-chess/chess-core";
-import type { MoveIntent, MoveRecord, PGNResult, ParsedPGN, PromotionPieceKind, Square } from "@2d-chess/chess-core";
+import type { MoveIntent, PGNResult, ParsedPGN, PromotionPieceKind, Square } from "@2d-chess/chess-core";
 import { legalIntentsFrom } from "./game.js";
+import { formatMoveHistory } from "./move-history.js";
 import { isCurrentComputerResponse, randomLegalMove, scheduleComputerResponse } from "./computer-opponent.js";
 import { FEN_REPLACEMENT_CONFIRMATION, hasFenReplacementProgress, prepareFenImport } from "./fen-import.js";
 import { createPositionLink, readPositionLink } from "./position-link.js";
@@ -89,14 +90,6 @@ function statusText(kind: ReturnType<typeof getSessionStatus>["kind"], detail?: 
   return "In progress";
 }
 
-function moveLabel(move: MoveRecord, index: number): string {
-  const number = Math.floor(index / 2) + 1;
-  const prefix = index % 2 === 0 ? `${number}.` : `${number}...`;
-  const capture = move.capturedPiece ? "×" : "–";
-  const promotion = move.promotion ? `=${label(move.promotion)[0]}` : "";
-  return `${prefix} ${formatSquare(move.from)}${capture}${formatSquare(move.to)}${promotion}`;
-}
-
 function completedResult(status: ReturnType<typeof getSessionStatus>, timeout: ReturnType<typeof getTimeoutOutcome> | null): CompletedGameResult | null {
   if (timeout) return timeout.kind === "draw" ? "1/2-1/2" : timeout.winner === "white" ? "1-0" : "0-1";
   if (status.kind === "checkmate") return status.winner === "white" ? "1-0" : "0-1";
@@ -167,6 +160,7 @@ function App() {
   const status = useMemo(() => getSessionStatus(viewSession), [viewSession]);
   const replay = getReplayState(viewSession);
   const history = getMoveHistory(viewSession);
+  const notatedHistory = useMemo(() => formatMoveHistory(viewSession), [viewSession]);
   const boardSquares = orientedBoardSquares(orientation);
   const boardPosition = setupDraft ? { ...position, pieces: setupDraft.pieces, activeColor: setupDraft.activeColor, castlingRights: setupDraft.castlingRights } : position;
   const selected = selectedSquare;
@@ -784,9 +778,9 @@ function App() {
             </div>}
           </section>
           {history.length > 0 && <ol className="move-history" aria-label="Move history">
-            {history.map((move, index) => <li key={`${formatSquare(move.from)}-${formatSquare(move.to)}-${index}`}>
+            {notatedHistory.map(({ move, index, label: notation }) => <li key={`${formatSquare(move.from)}-${formatSquare(move.to)}-${index}`}>
             <button type="button" disabled={setupDraft !== null} aria-current={replay?.index === index ? "step" : undefined}
-                onClick={() => seekHistory(index)}>{moveLabel(move, index)}</button>
+                onClick={() => seekHistory(index)}>{notation}</button>
             </li>)}
           </ol>}
         </div>
