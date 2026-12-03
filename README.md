@@ -44,6 +44,8 @@ Select **Export PGN** to put the current game's moves and result in the PGN text
 
 The app automatically saves the in-progress game in this browser and restores it when you return. A saved clock is restored paused, and time spent with the app closed is not deducted. Completed games appear in the **Completed games** panel, where you can open read-only replays or delete individual games. The panel also derives win, draw, and loss totals for each side from the archived results.
 
+While replaying an archived game, select **Bookmark current position** to save a reference to that game's current replay position. Reopen a saved position from **Position bookmarks** in the Completed games panel. Bookmarks are stored only in this browser and refer to the archived game rather than copying its board data; they are not included in archive backups. If you delete a game, its bookmark is shown as unavailable and can be removed from the list.
+
 ### Archive backups
 
 Select **Download backup** in the Completed games panel to save a JSON copy of the completed-game archive. The current format is `2d-chess-completed-games`, version 1, with a maximum file size of 2 MiB; it contains archived games, not the in-progress game or clock. The archive is bounded to 100 games and each game's validated move timeline is included.

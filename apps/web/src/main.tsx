@@ -44,6 +44,14 @@ import {
 } from "./completed-archive.js";
 import type { CompletedGameArchiveEntry, CompletedGameResult } from "./completed-archive.js";
 import {
+  deletePositionBookmark,
+  describeBookmarkedPosition,
+  inspectPositionBookmarks,
+  resolvePositionBookmark,
+  savePositionBookmark,
+} from "./position-bookmarks.js";
+import type { PositionBookmark } from "./position-bookmarks.js";
+import {
   POSITION_SETUP_CONFIRMATION,
   POSITION_SETUP_PIECES,
   createPositionDraft,
@@ -119,6 +127,7 @@ function App() {
   const [pgnMessage, setPgnMessage] = useState("");
   const [pgnPreview, setPgnPreview] = useState<ParsedPGN | null>(null);
   const [archiveInspection, setArchiveInspection] = useState(() => inspectCompletedGameArchive());
+  const [bookmarkInspection, setBookmarkInspection] = useState(() => inspectPositionBookmarks());
   const [archivePanelOpen, setArchivePanelOpen] = useState(false);
   const [archiveNotice, setArchiveNotice] = useState("");
   const [pendingArchiveEntry, setPendingArchiveEntry] = useState<CompletedGameArchiveEntry | null>(null);
@@ -176,6 +185,11 @@ function App() {
   const archivedGames = archiveInspection.status === "available" ? archiveInspection.games : [];
   const archiveSummary = summarizeCompletedGames(archivedGames);
   const selectedArchivedGame = archiveReplay ? archivedGames.find((game) => game.id === archiveReplay.id) : undefined;
+  const positionBookmarks = bookmarkInspection.status === "available" ? bookmarkInspection.bookmarks : [];
+  const currentPositionBookmark = archiveReplay && replay
+    ? positionBookmarks.find((bookmark) => bookmark.gameId === archiveReplay.id && bookmark.moveIndex === replay.index)
+    : undefined;
+  const archiveNavigationBlocked = clock.running || setupDraft !== null || pendingPromotion !== null || replaying;
 
   useEffect(() => {
     if (!clock.running) return;
@@ -469,6 +483,45 @@ function App() {
     else if (result.status === "preserved" || result.status === "unavailable") setArchiveNotice(result.message);
   }
 
+  function toggleCurrentPositionBookmark() {
+    if (!archiveReplay || !replay) return;
+    if (bookmarkInspection.status !== "available") {
+      setArchiveNotice(`Bookmark not changed. ${bookmarkInspection.message}`);
+      return;
+    }
+    const bookmark = { gameId: archiveReplay.id, moveIndex: replay.index };
+    const result = currentPositionBookmark
+      ? deletePositionBookmark(bookmark)
+      : savePositionBookmark(bookmark.gameId, bookmark.moveIndex);
+    setBookmarkInspection(inspectPositionBookmarks());
+    if (result.status === "deleted") setArchiveNotice("Position bookmark removed.");
+    else if (result.status === "saved") setArchiveNotice("Position bookmarked in this browser.");
+    else if (result.status === "duplicate") setArchiveNotice("This position is already bookmarked.");
+    else if (result.status === "not-found") setArchiveNotice("Bookmark was already removed.");
+    else if ("message" in result) setArchiveNotice(result.message);
+  }
+
+  function openPositionBookmark(bookmark: PositionBookmark) {
+    const bookmarkedSession = resolvePositionBookmark(bookmark, archivedGames);
+    if (!bookmarkedSession) {
+      setArchiveNotice("This saved position is unavailable because its archived game or move no longer exists.");
+      return;
+    }
+    cancelComputerResponse();
+    setSelectedSquare(null);
+    setArchiveReplay({ id: bookmark.gameId, session: bookmarkedSession });
+    setArchivePanelOpen(true);
+    setArchiveNotice(`Opened bookmark: ${describeBookmarkedPosition(bookmark.moveIndex)}.`);
+  }
+
+  function removePositionBookmark(bookmark: PositionBookmark) {
+    const result = deletePositionBookmark(bookmark);
+    setBookmarkInspection(inspectPositionBookmarks());
+    if (result.status === "deleted") setArchiveNotice("Position bookmark removed.");
+    else if (result.status === "not-found") setArchiveNotice("Bookmark was already removed.");
+    else if ("message" in result) setArchiveNotice(result.message);
+  }
+
   function downloadArchiveBackup() {
     if (archiveInspection.status !== "available") {
       setArchiveNotice("The local archive is unavailable; no backup was created.");
@@ -645,7 +698,7 @@ function App() {
             </button>
             {archiveNotice && <p className="archive-status" role="status" aria-live="polite">{archiveNotice}</p>}
             {archivePanelOpen && <div className="archive-content">
-              <p className="archive-note">Stored only in this browser. Archived games open in read-only replay.</p>
+              <p className="archive-note">Stored only in this browser. Archived games open in read-only replay; bookmarks refer to a game and replay position.</p>
               <div className="archive-backup-actions">
                 <button type="button" onClick={downloadArchiveBackup} disabled={archiveInspection.status !== "available"}>Download backup</button>
                 <button type="button" onClick={() => archiveBackupInputRef.current?.click()} disabled={archiveInspection.status !== "available"}>Restore backup</button>
@@ -653,6 +706,7 @@ function App() {
               </div>
               <p className="archive-format-note">JSON format: {"2d-chess-completed-games"} v1, up to 2 MiB. Restore validates the full file, adds new IDs, and skips duplicates.</p>
               {archiveInspection.status !== "available" && <p className="archive-error" role="alert">{archiveInspection.message}</p>}
+              {bookmarkInspection.status !== "available" && <p className="archive-error" role="alert">{bookmarkInspection.message}</p>}
               {pendingArchiveEntry && <button type="button" className="archive-retry" onClick={retryArchiveSave}>Retry saving completed game</button>}
               {archiveInspection.status === "available" && <section className="archive-summary" aria-labelledby="archive-summary-title">
                 <h3 id="archive-summary-title">History summary</h3>
@@ -673,12 +727,34 @@ function App() {
                 ? <p className="archive-empty">No completed games saved yet.</p>
                 : <ul className="archive-list">{archivedGames.map((game) => <li key={game.id}>
                   <button type="button" className="archive-open" aria-current={archiveReplay?.id === game.id ? "true" : undefined}
-                    disabled={clock.running || setupDraft !== null || pendingPromotion !== null || replaying}
+                    disabled={archiveNavigationBlocked}
                     onClick={() => { cancelComputerResponse(); setSelectedSquare(null); setArchiveReplay({ id: game.id, session: openReplay(game.session) }); }}>
                     {completedGameLabel(game)}
                   </button>
                   <button type="button" className="archive-delete" aria-label={`Delete ${completedGameLabel(game)}`} onClick={() => deleteArchivedGame(game.id)}>Delete</button>
                 </li>)}</ul>}
+              <section className="bookmark-list-panel" aria-labelledby="position-bookmarks-title">
+                <h3 id="position-bookmarks-title">Position bookmarks</h3>
+                {bookmarkInspection.status === "available" && positionBookmarks.length === 0
+                  ? <p className="bookmark-empty">No bookmarks yet. Open an archived game replay and bookmark a position.</p>
+                  : <ul className="archive-list">{positionBookmarks.map((bookmark) => {
+                    const game = archivedGames.find((candidate) => candidate.id === bookmark.gameId);
+                    const resolved = game !== undefined && bookmark.moveIndex < game.session.cursor;
+                    const description = describeBookmarkedPosition(bookmark.moveIndex);
+                    const labelText = resolved && game
+                      ? `${completedGameLabel(game)} · ${description}`
+                      : game
+                        ? `Unavailable position in ${completedGameLabel(game)} · ${description}`
+                        : archiveInspection.status === "available"
+                          ? `Missing archived game (${bookmark.gameId.slice(0, 8)}) · ${description}`
+                          : `Cannot verify archived game (${bookmark.gameId.slice(0, 8)}) · ${description}`;
+                    return <li key={JSON.stringify([bookmark.gameId, bookmark.moveIndex])}>
+                      <button type="button" className="archive-open" aria-current={archiveReplay?.id === bookmark.gameId && replay?.index === bookmark.moveIndex ? "true" : undefined}
+                        disabled={!resolved || archiveNavigationBlocked} onClick={() => openPositionBookmark(bookmark)}>{labelText}</button>
+                      <button type="button" className="archive-delete" aria-label={`Remove bookmark: ${labelText}`} onClick={() => removePositionBookmark(bookmark)}>Remove</button>
+                    </li>;
+                  })}</ul>}
+              </section>
             </div>}
           </section>
           <section className="opponent-panel" aria-labelledby="opponent-title">
@@ -745,6 +821,10 @@ function App() {
             <button type="button" aria-label="Next replay move" onClick={() => moveReplay(stepReplay(viewSession, "next"))} disabled={replay.atEnd}>▶</button>
             <button type="button" aria-label="Replay to end" onClick={() => moveReplay(lastReplayPosition(viewSession))} disabled={replay.atEnd}>▶|</button>
             <button type="button" onClick={() => { if (archiveReplay) setArchiveReplay(null); else setSession(closeReplay(session)); setSelectedSquare(null); }}>{archiveReplay ? "Exit archive replay" : "Exit review"}</button>
+            {archiveReplay && <button type="button" className="bookmark-current" aria-pressed={currentPositionBookmark !== undefined}
+              disabled={bookmarkInspection.status !== "available"} onClick={toggleCurrentPositionBookmark}>
+              {currentPositionBookmark ? "Remove bookmark" : "Bookmark current position"}
+            </button>}
             <span className="replay-hint-note" role="note">Select a piece to see legal-move hints. Moves cannot be played in review.</span>
           </div>}
           <p className="keyboard-hint">Keyboard and touch: focus a square and press Enter or Space.</p>
