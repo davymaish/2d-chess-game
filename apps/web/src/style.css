@@ -49,6 +49,8 @@ h1 { margin: 0; font: 500 clamp(54px, 7vw, 88px)/.96 'Manrope', sans-serif; lett
 .replay-toggle { margin-top: 12px; color: #c4d893; }
 .replay-controls span { min-width: 54px; text-align: center; color: #c4d893; font: 11px 'DM Mono', monospace; }
 .replay-controls .replay-hint-note { flex-basis: 100%; min-width: 0; color: #9fafa8; text-align: left; font: 10px/1.5 'DM Sans', sans-serif; }
+.replay-controls .bookmark-current { color: #c4d893; border-color: #c4d89380; }
+.replay-controls .bookmark-current[aria-pressed="true"] { color: #101820; background: #c4d893; border-color: #c4d893; }
 .move-history { display: flex; flex-wrap: wrap; gap: 6px; max-height: 146px; overflow: auto; margin: 14px 0 0; padding: 0 3px 3px 0; list-style: none; }
 .move-history button { padding: 6px 8px; color: #bdc9c2; background: #1b282e; border: 1px solid #ffffff18; font: 11px 'DM Mono', monospace; cursor: pointer; }
 .move-history button[aria-current="step"] { color: #101820; background: #c4d893; }
@@ -81,6 +83,9 @@ h1 { margin: 0; font: 500 clamp(54px, 7vw, 88px)/.96 'Manrope', sans-serif; lett
 .archive-list .archive-open[aria-current="true"] { color: #101820; background: #c4d893; border-color: #c4d893; }
 .archive-list .archive-delete { padding: 6px 8px; color: #e2a99a; }
 .archive-list button:disabled { opacity: .45; cursor: not-allowed; }
+.bookmark-list-panel { margin-top: 12px; padding-top: 10px; border-top: 1px solid #ffffff18; }
+.bookmark-list-panel h3 { margin: 0; font: 600 11px 'Manrope', sans-serif; }
+.bookmark-empty { margin: 6px 0 0; color: #9fafa8; font-size: 10px; line-height: 1.5; }
 .archive-retry { min-height: 34px; padding: 7px 9px; color: #f0d68a; background: #111a20; border: 1px solid #f0d68a66; font-size: 10px; cursor: pointer; }
 .archive-toggle:focus-visible, .archive-list button:focus-visible, .archive-retry:focus-visible, .archive-backup-actions button:focus-visible { outline: 2px solid #e9c46a; outline-offset: 2px; }
 .fen-panel { max-width: 420px; margin-top: 18px; padding: 13px; background: #1b282e; border: 1px solid #ffffff18; }
