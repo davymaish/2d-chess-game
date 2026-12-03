@@ -604,7 +604,7 @@ function App() {
   return (
     <main className="app-shell">
       <header className="topbar">
-        <a className="wordmark" href="/" aria-label="Chess home">CHESS<span> / 02</span></a>
+        <a className="wordmark" href={import.meta.env.BASE_URL} aria-label="Chess home">CHESS<span> / 02</span></a>
         <span className="edition">LOCAL GAME · V2</span>
       </header>
 
