@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:pages": "tsc -b && vite build --mode github-pages",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc -b --pretty false"
   },
