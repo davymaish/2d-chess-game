@@ -120,7 +120,7 @@ h1 { margin: 0; font: 500 clamp(54px, 7vw, 88px)/.96 'Manrope', sans-serif; lett
 .pgn-preview { margin-top: 10px; padding: 10px; color: #bdc9c2; background: #111a20; font-size: 11px; }.pgn-preview ol { max-height: 110px; overflow: auto; padding-left: 24px; font: 10px/1.6 'DM Mono', monospace; }.pgn-preview > span { color: #c4d893; font: 10px 'DM Mono', monospace; }
 .board-column { width: 100%; max-width: 560px; justify-self: end; }
 .board-frame { padding: clamp(7px, 1.5vw, 13px); background: #1b282e; border: 1px solid #ffffff17; box-shadow: 0 28px 80px #0005; }
-.board { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); aspect-ratio: 1; overflow: hidden; }
+.board { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr)); aspect-ratio: 1; overflow: hidden; }
 .square { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .square.light { background: #dce1d2; color: #60766d; }.square.dark { background: #60766d; color: #dce1d2; }
 .square:disabled { cursor: default; }
