@@ -22,6 +22,9 @@ h1 { margin: 0; font: 500 clamp(54px, 7vw, 88px)/.96 'Manrope', sans-serif; lett
 .turn-indicator { width: 18px; height: 18px; border-radius: 50%; flex: 0 0 auto; }
 .turn-indicator.white { background: #f1f0e8; box-shadow: inset 0 0 0 1px #bcc4b8; }
 .turn-indicator.black { background: #29333a; box-shadow: inset 0 0 0 2px #aab5ac; }
+.turn-card.checkmate-celebration { border-color: #c4d893a6; background: linear-gradient(115deg, #2b3b30, #1b282e 72%); box-shadow: 0 0 0 1px #c4d89326, 0 10px 34px #c4d89320; animation: checkmate-celebrate 850ms cubic-bezier(.2, .8, .2, 1) both; }
+.turn-card.checkmate-celebration strong { color: #e4efb5; }
+.turn-card.checkmate-celebration .turn-indicator { background: #c4d893; box-shadow: 0 0 0 4px #c4d89324, 0 0 18px #c4d893a8; }
 .clock-panel { max-width: 350px; margin-top: 18px; padding: 14px; background: #1b282e; border: 1px solid #ffffff18; }
 .clock-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .clock-heading h2 { margin: 0; font: 600 14px 'Manrope', sans-serif; }.clock-heading label { color: #9fafa8; font: 10px 'DM Mono', monospace; }
@@ -121,6 +124,7 @@ h1 { margin: 0; font: 500 clamp(54px, 7vw, 88px)/.96 'Manrope', sans-serif; lett
 .board-column { width: 100%; max-width: 560px; justify-self: end; }
 .board-frame { padding: clamp(7px, 1.5vw, 13px); background: #1b282e; border: 1px solid #ffffff17; box-shadow: 0 28px 80px #0005; }
 .board { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr)); aspect-ratio: 1; overflow: hidden; }
+.board.checkmate-finished { filter: saturate(.84) brightness(.94); transition: filter 650ms ease-out; }
 .square { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .square.light { background: #dce1d2; color: #60766d; }.square.dark { background: #60766d; color: #dce1d2; }
 .square:disabled { cursor: default; }
@@ -144,6 +148,7 @@ footer { min-height: 60px; border-top: 1px solid #ffffff18; display: flex; justi
 .cancel-promotion { margin-top: 16px; padding: 8px 0; color: #c4d893; background: transparent; border: 0; text-decoration: underline; cursor: pointer; }
 @media (max-width: 760px) { .app-shell { padding: 0 5vw; }.topbar { height: 68px; }.game-layout { grid-template-columns: 1fr; gap: 30px; padding: 36px 0 42px; }.game-info { max-width: none; }.eyebrow { margin-bottom: 15px; }.lede { margin-top: 16px; font-size: 14px; }.turn-card { margin-top: 18px; }.keyboard-hint { margin-top: 12px; }.board-column { justify-self: center; width: min(100%, 560px); }.piece { font-size: clamp(24px, 10vw, 56px); } }
 @media (max-width: 380px) { .app-shell { padding: 0 3vw; }.square.selected { box-shadow: inset 0 0 0 3px #e8c66f; }.square.target:has(.piece)::after { border-width: 3px; } }
+@keyframes checkmate-celebrate { 0% { opacity: .72; transform: translateY(6px) scale(.98); } 68% { opacity: 1; transform: translateY(-1px) scale(1.01); } 100% { transform: translateY(0) scale(1); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (prefers-contrast: more) { .square.selected { outline: 3px solid #fff; outline-offset: -4px; }.square.target::after { background: transparent; border: 2px solid currentColor; }.square:focus-visible { outline-color: #fff; } }
