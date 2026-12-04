@@ -647,6 +647,7 @@ function App() {
   }
 
   const turnLabel = (setupDraft?.activeColor ?? position.activeColor) === "white" ? "White to move" : "Black to move";
+  const checkmateCelebration = archiveReplay === null && !replaying && status.kind === "checkmate";
   const resultDetail = status.kind === "checkmate" ? label(status.winner) : status.kind === "draw" ? status.reason.replaceAll("-", " ") : undefined;
   const outcomeLabel = setupDraft ? "Temporary position draft" : selectedArchivedGame
     ? `Archived game · ${completedGameResultLabel(selectedArchivedGame.result)}` : viewTimeout
@@ -666,9 +667,9 @@ function App() {
           <p className="eyebrow">A NEW FOUNDATION, NOW IN PLAY</p>
           <h1 id="game-title">Your move.</h1>
           <p className="lede">Play locally with another person, or switch on the random-move computer. Choose a piece, then a highlighted square.</p>
-          <div className="turn-card" aria-live="polite" aria-atomic="true">
-            <span className={`turn-indicator ${setupDraft?.activeColor ?? position.activeColor}`} aria-hidden="true" />
-            <div><strong>{outcomeLabel}</strong><span>{computerTurn ? "Black is choosing a random legal move." : setupDraft ? `${turnLabel} in draft. The active game remains unchanged.` : viewTimeout ? viewTimeout.kind === "win" ? `${label(viewTimeout.winner)} has mating material.` : "The opponent cannot checkmate." : status.kind === "check" ? "The king is under attack." : status.kind === "active" ? "Both sides are ready." : "Game status"}</span></div>
+          <div className={`turn-card${checkmateCelebration ? " checkmate-celebration" : ""}`} aria-live="polite" aria-atomic="true">
+            <span className={`turn-indicator ${checkmateCelebration && status.kind === "checkmate" ? status.winner : setupDraft?.activeColor ?? position.activeColor}`} aria-hidden="true" />
+            <div><strong>{checkmateCelebration ? "Checkmate!" : outcomeLabel}</strong><span>{checkmateCelebration && status.kind === "checkmate" ? `${label(status.winner)} wins. Well played!` : computerTurn ? "Black is choosing a random legal move." : setupDraft ? `${turnLabel} in draft. The active game remains unchanged.` : viewTimeout ? viewTimeout.kind === "win" ? `${label(viewTimeout.winner)} has mating material.` : "The opponent cannot checkmate." : status.kind === "check" ? "The king is under attack." : status.kind === "active" ? "Both sides are ready." : "Game status"}</span></div>
           </div>
           <section className="clock-panel" aria-label="Chess clock">
             <div className="clock-heading"><h2>Chess clock</h2><label htmlFor="clock-preset">Time control</label></div>
@@ -867,7 +868,7 @@ function App() {
 
         <div className="board-column">
           <div className="board-frame">
-            <div className="board" role="group" aria-label={`Chessboard, ${orientation} at bottom`}>
+            <div className={`board${checkmateCelebration ? " checkmate-finished" : ""}`} role="group" aria-label={`Chessboard, ${orientation} at bottom${checkmateCelebration ? ", game over by checkmate" : ""}`} aria-disabled={checkmateCelebration || undefined}>
               {boardSquares.map((square, index) => {
                 const row = Math.floor(index / 8);
                 const col = index % 8;
