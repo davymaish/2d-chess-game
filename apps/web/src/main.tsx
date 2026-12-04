@@ -912,6 +912,7 @@ function App() {
                 </button>;
               })}
             </div>
+            {checkmateCelebration && status.kind === "checkmate" && <div className="board-checkmate-overlay" aria-hidden="true"><strong>Checkmate!</strong><span>{label(status.winner)} wins · Well played!</span></div>}
           </div>
           <p className="sr-only" role="status" aria-live="polite">{selectedSquare && pieceAt(position, selectedSquare)
             ? `${label(pieceAt(position, selectedSquare)!.color)} ${label(pieceAt(position, selectedSquare)!.kind)} on ${formatSquare(selectedSquare)} selected. ${replaying ? "Legal-move hints" : "Legal destinations"}: ${Array.from(legalTargets).join(", ") || "none"}. ${replaying ? "Review is read-only. " : ""}Press Escape to clear selection.`
