@@ -2,6 +2,20 @@
 
 Play chess locally in your browser. Two people can share the device, or one person can play White against the optional local computer. Your in-progress game is saved in this browser.
 
+## Get the game running on your computer
+
+You can play from the [GitHub Pages site](https://davymaish.github.io/2d-chess-game/) without installing anything. To run a copy from GitHub on your computer, install Git, Node.js 22 or newer, and pnpm 11.25.0. Then open a terminal and run:
+
+```sh
+npm install --global pnpm@11.25.0
+git clone https://github.com/davymaish/2d-chess-game.git
+cd 2d-chess-game
+pnpm install
+pnpm dev
+```
+
+The terminal prints a local address, usually `http://localhost:5173/`. Open that address in your browser to play. Leave the terminal open while playing; press **Ctrl+C** there to stop the local app.
+
 ## Play a game
 
 1. Select a piece belonging to the side to move. Its legal destinations are highlighted.
